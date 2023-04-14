@@ -6,7 +6,8 @@ using a raspberry pi.
 
 @author Filip Lindau
 """
-
+import copy
+import os
 import time
 import numpy as np
 import threading
@@ -104,6 +105,8 @@ class RPiCoincidenceController(object):
         self.mode_dict["laser_trig_source"] = 0b0111
         self.mode_dict["ring_rf_source"] = 0b1000
         self.mode_dict["pause_trig"] = 0b1001
+        self.mode_dict["outdelay_100hz"] = 0b1010
+        self.mode_dict["outdelay_500hz"] = 0b1011
 
         self.strobe_time = strobe_time
         self.laser_freq = 2998.5e6 / 39
@@ -134,6 +137,8 @@ class RPiCoincidenceController(object):
         self.offset_coarse = 0
         self.outdelay_2hz = 0
         self.outdelay_20hz = 0
+        self.outdelay_100hz = 0
+        self.outdelay_500hz = 0
         self.set_bucket(self.target_bucket)
         self.set_window(self.window)
         self.set_offset_fine(self.offset_fine)
@@ -156,7 +161,7 @@ class RPiCoincidenceController(object):
 
         data_list = list(np.unpackbits(np.uint8(data))[::-1].astype(int))
         mode_list = list(np.unpackbits(np.uint8(mode))[::-1].astype(int))[0:4]
-        output_list = data_list + mode_list
+        output_list = [bool(value) for value in data_list + mode_list]
         root.debug("Output: {0}".format(output_list))
         root.debug("Pins: {0}".format(self.pin_list))
 
@@ -165,6 +170,18 @@ class RPiCoincidenceController(object):
         gpio.output(self.pin_dict["strobe"], 1)
         time.sleep(self.strobe_time)
         gpio.output(self.pin_dict["strobe"], 0)
+
+    def _write_32bit_delay(self, delay_count, addr):
+        with self.attr_lock:
+            count = np.uint32(delay_count)
+            bytes = [np.uint8(a) for a in count.tobytes("C")]
+            root.info(f"Setting addr {addr} outdelay to bytes {bytes}")
+            self._write_byte(np.uint8(1), self.mode_dict["pause_trig"])
+            self.sleep(0.001)
+            for b in bytes:
+                self._write_byte(b, addr)
+                time.sleep(0.001)
+            self._write_byte(np.uint8(0), self.mode_dict["pause_trig"])
 
     def set_bucket(self, target_bucket):
         root.info("Selecting bucket {0}".format(target_bucket))
@@ -320,7 +337,9 @@ class RPiCoincidenceController(object):
             self.phase_adv = phase_adv
 
     def set_outdelay_linac(self, delay_count):
+        # self._write_32bit_delay(delay_count, self.mode_dict["outdelay_2hz"])
         with self.attr_lock:
+            self.outdelay_2hz = delay_count
             low = np.uint8(delay_count % 256)
             high = np.uint8(delay_count / 256)
             addr = self.mode_dict["outdelay_2hz"]
@@ -354,6 +373,49 @@ class RPiCoincidenceController(object):
         with self.attr_lock:
             outdelay = self.outdelay_20hz
         return outdelay
+
+    def set_outdelay_100hz(self, delay_count):
+        with self.attr_lock:
+            low = np.uint8(delay_count % 256)
+            high = np.uint8(delay_count / 256)
+            addr = self.mode_dict["outdelay_100hz"]
+            root.info("Setting 100 Hz outdelay to low {1}, high {2}".format(addr, low, high))
+            self._write_byte(np.uint8(1), self.mode_dict["pause_trig"])
+            self._write_byte(low, addr)
+            time.sleep(0.001)
+            self._write_byte(high, addr)
+            self._write_byte(np.uint8(0), self.mode_dict["pause_trig"])
+            self.outdelay_100hz = delay_count
+
+    def get_outdelay_100hz(self):
+        with self.attr_lock:
+            outdelay = self.outdelay_100hz
+        return outdelay
+
+    def set_outdelay_500hz(self, delay_count):
+        with self.attr_lock:
+            low = np.uint8(delay_count % 256)
+            high = np.uint8(delay_count / 256)
+            addr = self.mode_dict["outdelay_500hz"]
+            root.info("Setting 500 Hz outdelay to low {1}, high {2}".format(addr, low, high))
+            self._write_byte(np.uint8(1), self.mode_dict["pause_trig"])
+            self._write_byte(low, addr)
+            time.sleep(0.001)
+            self._write_byte(high, addr)
+            self._write_byte(np.uint8(0), self.mode_dict["pause_trig"])
+            self.outdelay_500hz = delay_count
+
+    def get_outdelay_500hz(self):
+        with self.attr_lock:
+            outdelay = self.outdelay_500hz
+        return outdelay
+
+    def write_bitfile(self, filename):
+        root.info(f"Writing bit file {filename} to FPGA")
+        cmd = f"djtgcfg prog -d CmodS6 -i 0 -f {filename}"
+        exitcode = os.system(cmd)
+        root.info(f"Command '{cmd}' returned {exitcode}")
+        return exitcode
 
 
 if __name__ == "__main__":

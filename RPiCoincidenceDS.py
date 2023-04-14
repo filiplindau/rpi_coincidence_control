@@ -120,6 +120,32 @@ class CoincidenceDS(Device):
                                memorized=True,
                                hw_memorized=True)
 
+    outdelay_100hz = attribute(label="Laser 100 Hz trig outdelay",
+                               dtype=float,
+                               access=pt.AttrWriteType.READ_WRITE,
+                               unit="s",
+                               format="%9.8f",
+                               min_value=0,
+                               max_value=65536,
+                               fget="get_outdelay_100hz",
+                               fset="set_outdelay_100hz",
+                               doc="Laser 100 Hz trig output delay in seconds. Minimum step size is 13 ns.",
+                               memorized=True,
+                               hw_memorized=True)
+
+    outdelay_500hz = attribute(label="Laser 500 Hz trig outdelay",
+                               dtype=float,
+                               access=pt.AttrWriteType.READ_WRITE,
+                               unit="s",
+                               format="%9.8f",
+                               min_value=0,
+                               max_value=65536,
+                               fget="get_outdelay_500hz",
+                               fset="set_outdelay_500hz",
+                               doc="Laser 500 Hz trig output delay in seconds. Minimum step size is 13 ns.",
+                               memorized=True,
+                               hw_memorized=True)
+
     data_pins = device_property(dtype=pt.DevVarShortArray,
                                 doc="RPi pin numbers of the 8 data bits for FPGA transfer",
                                 default_value=[29, 31, 33, 35, 37, 40, 38, 36])
@@ -140,18 +166,30 @@ class CoincidenceDS(Device):
                                  doc="Delay offset time step size (ps)",
                                  default_value=23.0)
 
+    fpga_bit_file = device_property(dtype=str,
+                                    doc="Bit file name (including path) written to the FPGA at init",
+                                    default_value="./main.bit")
+
     def init_device(self):
         self.debug_stream("In init_device:")
         Device.init_device(self)
 
         self.debug_stream("data_pins: {0}".format(self.data_pins))
+        self.append_status("Creating FPGA controller")
 
         self.controller = RPiCoincidenceController(data_pins=self.data_pins,
                                                    mode_pins=self.mode_pins,
                                                    strobe_pin=self.strobe_pin,
                                                    strobe_time=self.strobe_time)
         self.controller.set_avg_phase_advance(self.delay_step * 1e-12)
-        self.set_state(pt.DevState.ON)
+        self.append_status("Writing FPGA bit file")
+        exitcode = self.controller.write_bitfile(self.fpga_bit_file)
+        if exitcode == 0:
+            self.set_status("Ready")
+            self.set_state(pt.DevState.ON)
+        else:
+            self.set_status(f"Error writing FPGA bitfile: {exitcode}")
+            self.set_state(pt.DevState.ALARM)
 
     def get_bucket(self):
         self.debug_stream("In get_bucket:")
@@ -229,6 +267,32 @@ class CoincidenceDS(Device):
         self.debug_stream("In set_outdelay_laser: New delay {0} s, {1} counts".format(outdelay_count*dt,
                                                                                       outdelay_count))
         self.controller.set_outdelay_laser(outdelay_count)
+
+    def get_outdelay_100hz(self):
+        self.debug_stream("In get_outdelay_100hz:")
+        dt = 1 / (2998.5e6 / 39)
+        outdelay = dt * self.controller.get_outdelay_100hz()
+        return outdelay, time.time(), pt.AttrQuality.ATTR_VALID
+
+    def set_outdelay_100hz(self, new_delay):
+        dt = 1 / (2998.5e6 / 39)
+        outdelay_count = int(new_delay / dt)
+        self.debug_stream("In set_outdelay_100hz: New delay {0} s, {1} counts".format(outdelay_count*dt,
+                                                                                      outdelay_count))
+        self.controller.set_outdelay_100hz(outdelay_count)
+
+    def get_outdelay_500hz(self):
+        self.debug_stream("In get_outdelay_500hz:")
+        dt = 1 / (2998.5e6 / 39)
+        outdelay = dt * self.controller.get_outdelay_500hz()
+        return outdelay, time.time(), pt.AttrQuality.ATTR_VALID
+
+    def set_outdelay_500hz(self, new_delay):
+        dt = 1 / (2998.5e6 / 39)
+        outdelay_count = int(new_delay / dt)
+        self.debug_stream("In set_outdelay_500hz: New delay {0} s, {1} counts".format(outdelay_count*dt,
+                                                                                      outdelay_count))
+        self.controller.set_outdelay_500hz(outdelay_count)
 
 
 if __name__ == "__main__":
