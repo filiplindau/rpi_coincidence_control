@@ -337,18 +337,8 @@ class RPiCoincidenceController(object):
             self.phase_adv = phase_adv
 
     def set_outdelay_linac(self, delay_count):
-        # self._write_32bit_delay(delay_count, self.mode_dict["outdelay_2hz"])
+        self._write_32bit_delay(delay_count, self.mode_dict["outdelay_2hz"])
         with self.attr_lock:
-            self.outdelay_2hz = delay_count
-            low = np.uint8(delay_count % 256)
-            high = np.uint8(delay_count / 256)
-            addr = self.mode_dict["outdelay_2hz"]
-            root.info("Setting linac outdelay to low {1}, high {2}".format(addr, low, high))
-            self._write_byte(np.uint8(1), self.mode_dict["pause_trig"])
-            self._write_byte(low, addr)
-            time.sleep(0.001)
-            self._write_byte(high, addr)
-            self._write_byte(np.uint8(0), self.mode_dict["pause_trig"])
             self.outdelay_2hz = delay_count
 
     def get_outdelay_linac(self):
@@ -357,17 +347,20 @@ class RPiCoincidenceController(object):
         return outdelay
 
     def set_outdelay_laser(self, delay_count):
+        self._write_32bit_delay(delay_count, self.mode_dict["outdelay_20hz"])
         with self.attr_lock:
-            low = np.uint8(delay_count % 256)
-            high = np.uint8(delay_count / 256)
-            addr = self.mode_dict["outdelay_20hz"]
-            root.info("Setting laser outdelay to low {1}, high {2}".format(addr, low, high))
-            self._write_byte(np.uint8(1), self.mode_dict["pause_trig"])
-            self._write_byte(low, addr)
-            time.sleep(0.001)
-            self._write_byte(high, addr)
-            self._write_byte(np.uint8(0), self.mode_dict["pause_trig"])
             self.outdelay_20hz = delay_count
+        # with self.attr_lock:
+        #     low = np.uint8(delay_count % 256)
+        #     high = np.uint8(delay_count / 256)
+        #     addr = self.mode_dict["outdelay_20hz"]
+        #     root.info("Setting laser outdelay to low {1}, high {2}".format(addr, low, high))
+        #     self._write_byte(np.uint8(1), self.mode_dict["pause_trig"])
+        #     self._write_byte(low, addr)
+        #     time.sleep(0.001)
+        #     self._write_byte(high, addr)
+        #     self._write_byte(np.uint8(0), self.mode_dict["pause_trig"])
+        #     self.outdelay_20hz = delay_count
 
     def get_outdelay_laser(self):
         with self.attr_lock:
@@ -375,16 +368,8 @@ class RPiCoincidenceController(object):
         return outdelay
 
     def set_outdelay_100hz(self, delay_count):
+        self._write_32bit_delay(delay_count, self.mode_dict["outdelay_100hz"])
         with self.attr_lock:
-            low = np.uint8(delay_count % 256)
-            high = np.uint8(delay_count / 256)
-            addr = self.mode_dict["outdelay_100hz"]
-            root.info("Setting 100 Hz outdelay to low {1}, high {2}".format(addr, low, high))
-            self._write_byte(np.uint8(1), self.mode_dict["pause_trig"])
-            self._write_byte(low, addr)
-            time.sleep(0.001)
-            self._write_byte(high, addr)
-            self._write_byte(np.uint8(0), self.mode_dict["pause_trig"])
             self.outdelay_100hz = delay_count
 
     def get_outdelay_100hz(self):
@@ -393,16 +378,8 @@ class RPiCoincidenceController(object):
         return outdelay
 
     def set_outdelay_500hz(self, delay_count):
+        self._write_32bit_delay(delay_count, self.mode_dict["outdelay_500hz"])
         with self.attr_lock:
-            low = np.uint8(delay_count % 256)
-            high = np.uint8(delay_count / 256)
-            addr = self.mode_dict["outdelay_500hz"]
-            root.info("Setting 500 Hz outdelay to low {1}, high {2}".format(addr, low, high))
-            self._write_byte(np.uint8(1), self.mode_dict["pause_trig"])
-            self._write_byte(low, addr)
-            time.sleep(0.001)
-            self._write_byte(high, addr)
-            self._write_byte(np.uint8(0), self.mode_dict["pause_trig"])
             self.outdelay_500hz = delay_count
 
     def get_outdelay_500hz(self):
