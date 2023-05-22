@@ -177,7 +177,7 @@ class RPiCoincidenceController(object):
             bytes = [np.uint8(a) for a in count.tobytes("C")]
             root.info(f"Setting addr {addr} outdelay to bytes {bytes}")
             self._write_byte(np.uint8(1), self.mode_dict["pause_trig"])
-            self.sleep(0.001)
+            time.sleep(0.001)
             for b in bytes:
                 self._write_byte(b, addr)
                 time.sleep(0.001)
