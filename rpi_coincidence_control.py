@@ -53,7 +53,7 @@ except ImportError:
 
 
 class RPiCoincidenceController(object):
-    def __init__(self, data_pins=None, mode_pins=[32, 22, 18, 16], strobe_pin=12, strobe_time=0.005):
+    def __init__(self, data_pins=None, mode_pins=[32, 22, 18, 16], strobe_pin=12, strobe_time=0.005, reset_pin=None, done_pin=None):
         self.pin_dict = dict()
         if data_pins is None:
             self.pin_dict["d0"] = 29
@@ -80,6 +80,8 @@ class RPiCoincidenceController(object):
         self.pin_dict["mode2"] = mode_pins[2]
         self.pin_dict["mode3"] = mode_pins[3]
         self.pin_dict["strobe"] = strobe_pin
+        self.pin_dict["reset"] = reset_pin
+        self.pin_dict["done"] = done_pin
 
         self.pin_list = list()
         self.pin_list.append(self.pin_dict["d0"])
@@ -94,6 +96,8 @@ class RPiCoincidenceController(object):
         self.pin_list.append(self.pin_dict["mode1"])
         self.pin_list.append(self.pin_dict["mode2"])
         self.pin_list.append(self.pin_dict["mode3"])
+        self.pin_list.append(self.pin_dict["reset"])
+        self.pin_list.append(self.pin_dict["done"])
 
         self.mode_dict = dict()
         self.mode_dict["inc_iodelay"] = 0b0001
@@ -181,6 +185,14 @@ class RPiCoincidenceController(object):
             for b in bytes:
                 self._write_byte(b, addr)
                 time.sleep(0.001)
+
+            # Strobe done pin after 4 bytes written
+            time.sleep(self.strobe_time)
+            gpio.output(self.pin_dict["done"], 1)
+            time.sleep(self.strobe_time)
+            gpio.output(self.pin_dict["done"], 0)
+            time.sleep(self.strobe_time)
+
             self._write_byte(np.uint8(0), self.mode_dict["pause_trig"])
 
     def set_bucket(self, target_bucket):
@@ -192,10 +204,12 @@ class RPiCoincidenceController(object):
                 raise ValueError("Target bucket {0} out of range, resulting offset {1}".format(target_bucket, offset))
             self._write_byte(offset, self.mode_dict["bucket"])
             self.target_bucket = target_bucket
+        root.info(f"New bucket {self.get_bucket()}")
 
     def get_bucket(self):
         with self.attr_lock:
             target = self.target_bucket
+            root.info(f"Target bucket: {self.target_bucket}")
         return target
 
     def write_window_raw(self, delay_bin):
@@ -393,6 +407,14 @@ class RPiCoincidenceController(object):
         exitcode = os.system(cmd)
         root.info(f"Command '{cmd}' returned {exitcode}")
         return exitcode
+
+    def reset_statemachines(self):
+        root.info("Resetting state machines")
+        time.sleep(self.strobe_time)
+        gpio.output(self.pin_dict["reset"], 1)
+        time.sleep(self.strobe_time)
+        gpio.output(self.pin_dict["reset"], 0)
+        time.sleep(self.strobe_time)
 
 
 if __name__ == "__main__":

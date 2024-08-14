@@ -9,10 +9,11 @@ using a raspberry pi.
 
 import time
 import PyTango as pt
-from PyTango.server import Device, DeviceMeta
+from PyTango.server import Device, DeviceMeta, command
 from PyTango.server import attribute
 from PyTango.server import device_property
 from rpi_coincidence_control import RPiCoincidenceController
+import threading
 
 
 class CoincidenceDS(Device):
@@ -168,6 +169,14 @@ class CoincidenceDS(Device):
                                  doc="RPi pin number of the strobe for FPGA transfer",
                                  default_value=12)
 
+    reset_pin = device_property(dtype=int,
+                                doc="RPi pin number of the reset for FPGA state machines",
+                                default_value=13)
+
+    done_pin = device_property(dtype=int,
+                               doc="RPi pin number of the done signal after 4 byte transfer",
+                               default_value=14)
+
     strobe_time = device_property(dtype=float,
                                   doc="Time to assert new data with strobe signal (s)",
                                   default_value=0.005)
@@ -183,23 +192,28 @@ class CoincidenceDS(Device):
     def init_device(self):
         self.debug_stream("In init_device:")
         Device.init_device(self)
-
+        self.set_state(pt.DevState.INIT)
         self.debug_stream("data_pins: {0}".format(self.data_pins))
-        self.append_status("Creating FPGA controller")
+        self.set_status("INIT\nCreating FPGA controller")
 
         self.controller = RPiCoincidenceController(data_pins=self.data_pins,
                                                    mode_pins=self.mode_pins,
                                                    strobe_pin=self.strobe_pin,
-                                                   strobe_time=self.strobe_time)
+                                                   strobe_time=self.strobe_time,
+                                                   reset_pin=self.reset_pin,
+                                                   done_pin=self.done_pin)
         self.controller.set_avg_phase_advance(self.delay_step * 1e-12)
-        self.append_status("Writing FPGA bit file")
-        exitcode = self.controller.write_bitfile(self.fpga_bit_file)
-        if exitcode == 0:
-            self.set_status("Ready")
-            self.set_state(pt.DevState.ON)
-        else:
-            self.set_status(f"Error writing FPGA bitfile: {exitcode}")
-            self.set_state(pt.DevState.ALARM)
+
+        self.thread = threading.Thread(target=self._write_bit_file)
+        self.thread.start()
+        # self.append_status("Writing FPGA bit file")
+        # exitcode = self.controller.write_bitfile(self.fpga_bit_file)
+        # if exitcode == 0:
+        #     self.set_status("Ready")
+        #     self.set_state(pt.DevState.ON)
+        # else:
+        #     self.set_status(f"Error writing FPGA bitfile: {exitcode}")
+        #     self.set_state(pt.DevState.ALARM)
 
     def get_bucket(self):
         self.debug_stream("In get_bucket:")
@@ -207,10 +221,12 @@ class CoincidenceDS(Device):
 
     def set_bucket(self, new_bucket):
         self.debug_stream("In set_bucket: New bucket " + str(new_bucket))
-        try:
-            self.controller.set_bucket(new_bucket)
-        except ValueError:
-            raise
+        if self.get_state() == pt.DevState.ON:
+            try:
+                self.info_stream(f"Sending bucket {new_bucket}")
+                self.controller.set_bucket(new_bucket)
+            except ValueError:
+                raise
 
     def get_timewindow(self):
         self.debug_stream("In get_time_window:")
@@ -218,7 +234,8 @@ class CoincidenceDS(Device):
 
     def set_timewindow(self, new_window):
         self.debug_stream("In set_time_window: New time window {0} ps".format(new_window))
-        self.controller.set_window(new_window)
+        if self.get_state() == pt.DevState.ON:
+            self.controller.set_window(new_window)
 
     def get_laser_trig(self):
         self.debug_stream("In get_laser_trig:")
@@ -226,7 +243,8 @@ class CoincidenceDS(Device):
 
     def set_laser_trig(self, trig_source):
         self.debug_stream("In set_laser_trig: New trig source {0}".format(trig_source.upper()))
-        self.controller.set_laser_trig(trig_source)
+        if self.get_state() == pt.DevState.ON:
+            self.controller.set_laser_trig(trig_source)
 
     def get_ring_rf(self):
         self.debug_stream("In get_ring_rf:")
@@ -234,7 +252,8 @@ class CoincidenceDS(Device):
 
     def set_ring_rf(self, new_ring_rf):
         self.debug_stream("In set_ring_rf: New RF {0}".format(new_ring_rf.upper()))
-        self.controller.set_ring_rf_source(new_ring_rf)
+        if self.get_state() == pt.DevState.ON:
+            self.controller.set_ring_rf_source(new_ring_rf)
 
     def get_offset_fine(self):
         self.debug_stream("In get_offset_fine:")
@@ -242,7 +261,8 @@ class CoincidenceDS(Device):
 
     def set_offset_fine(self, new_offset):
         self.debug_stream("In set_offset_fine: New offset {0} taps".format(new_offset))
-        self.controller.set_offset_fine(new_offset)
+        if self.get_state() == pt.DevState.ON:
+            self.controller.set_offset_fine(new_offset)
 
     def get_offset_coarse(self):
         self.debug_stream("In get_offset_coarse:")
@@ -250,7 +270,8 @@ class CoincidenceDS(Device):
 
     def set_offset_coarse(self, new_offset):
         self.debug_stream("In set_offset_coarse: New offset {0} x 2.5 ns".format(new_offset))
-        self.controller.set_offset_coarse(new_offset)
+        if self.get_state() == pt.DevState.ON:
+            self.controller.set_offset_coarse(new_offset)
 
     def get_outdelay_linac(self):
         self.debug_stream("In get_outdelay_linac:")
@@ -263,7 +284,8 @@ class CoincidenceDS(Device):
         outdelay_count = int(new_delay / dt)
         self.debug_stream("In set_outdelay_linac: New delay {0} s, {1} counts".format(outdelay_count*dt,
                                                                                       outdelay_count))
-        self.controller.set_outdelay_linac(outdelay_count)
+        if self.get_state() == pt.DevState.ON:
+            self.controller.set_outdelay_linac(outdelay_count)
 
     def get_outdelay_laser(self):
         self.debug_stream("In get_outdelay_laser:")
@@ -276,7 +298,8 @@ class CoincidenceDS(Device):
         outdelay_count = int(new_delay / dt)
         self.debug_stream("In set_outdelay_laser: New delay {0} s, {1} counts".format(outdelay_count*dt,
                                                                                       outdelay_count))
-        self.controller.set_outdelay_laser(outdelay_count)
+        if self.get_state() == pt.DevState.ON:
+            self.controller.set_outdelay_laser(outdelay_count)
 
     def get_outdelay_100hz(self):
         self.debug_stream("In get_outdelay_100hz:")
@@ -289,7 +312,8 @@ class CoincidenceDS(Device):
         outdelay_count = int(new_delay / dt)
         self.debug_stream("In set_outdelay_100hz: New delay {0} s, {1} counts".format(outdelay_count*dt,
                                                                                       outdelay_count))
-        self.controller.set_outdelay_100hz(outdelay_count)
+        if self.get_state() == pt.DevState.ON:
+            self.controller.set_outdelay_100hz(outdelay_count)
 
     def get_outdelay_500hz(self):
         self.debug_stream("In get_outdelay_500hz:")
@@ -302,7 +326,23 @@ class CoincidenceDS(Device):
         outdelay_count = int(new_delay / dt)
         self.debug_stream("In set_outdelay_500hz: New delay {0} s, {1} counts".format(outdelay_count*dt,
                                                                                       outdelay_count))
-        self.controller.set_outdelay_500hz(outdelay_count)
+        if self.get_state() == pt.DevState.ON:
+            self.controller.set_outdelay_500hz(outdelay_count)
+
+    def _write_bit_file(self):
+        self.set_status("INIT\nWriting FPGA bit file")
+        exitcode = self.controller.write_bitfile(self.fpga_bit_file)
+        if exitcode == 0:
+            self.set_status("Ready")
+            self.set_state(pt.DevState.ON)
+        else:
+            self.set_status(f"Error writing FPGA bitfile: {exitcode}")
+            self.set_state(pt.DevState.ALARM)
+
+    @command(dtype_in=None)
+    def reset_statemachines(self):
+        self.info_stream("Resetting state machines")
+        self.controller.reset_statemachines()
 
 
 if __name__ == "__main__":
