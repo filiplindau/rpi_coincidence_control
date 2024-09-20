@@ -96,8 +96,8 @@ class RPiCoincidenceController(object):
         self.pin_list.append(self.pin_dict["mode1"])
         self.pin_list.append(self.pin_dict["mode2"])
         self.pin_list.append(self.pin_dict["mode3"])
-        self.pin_list.append(self.pin_dict["reset"])
-        self.pin_list.append(self.pin_dict["done"])
+        #self.pin_list.append(self.pin_dict["reset"])
+        #self.pin_list.append(self.pin_dict["done"])
 
         self.mode_dict = dict()
         self.mode_dict["inc_iodelay"] = 0b0001
