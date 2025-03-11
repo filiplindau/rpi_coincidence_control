@@ -53,7 +53,7 @@ except ImportError:
 
 
 class RPiCoincidenceController(object):
-    def __init__(self, data_pins=None, mode_pins=[32, 22, 18, 16], strobe_pin=12, strobe_time=0.005, reset_pin=None, done_pin=None):
+    def __init__(self, data_pins=None, mode_pins=[32, 22, 18, 16], strobe_pin=12, strobe_time=0.005, reset_pin=None, done_pin=None, n_buckets=176):
         self.pin_dict = dict()
         if data_pins is None:
             self.pin_dict["d0"] = 29
@@ -111,10 +111,13 @@ class RPiCoincidenceController(object):
         self.mode_dict["pause_trig"] = 0b1001
         self.mode_dict["outdelay_100hz"] = 0b1010
         self.mode_dict["outdelay_500hz"] = 0b1011
+        self.mode_dict["outdelay_diag"] = 0b1100
+        self.mode_dict["backevent_enable"] = 0b1101
+        self.mode_dict["fillpattern"] = 0b1110
 
         self.strobe_time = strobe_time
         self.laser_freq = 2998.5e6 / 39
-        self.rev_freq = 100e6 / 176
+        self.rev_freq = 100e6 / n_buckets
         self.quad_time = 1 / self.rev_freq / 4
 
         # Generate array of possible delays
@@ -134,6 +137,7 @@ class RPiCoincidenceController(object):
         self.attr_lock = threading.Lock()
 
         self.target_bucket = 0
+        self.n_buckets = n_buckets
         self.window = 0
         self.laser_trig = 0
         self.ring_rf = 0
@@ -143,6 +147,9 @@ class RPiCoincidenceController(object):
         self.outdelay_20hz = 0
         self.outdelay_100hz = 0
         self.outdelay_500hz = 0
+        self.outdelay_diag = 0
+        self.backevent_enable_flag = False
+        self.fillpattern_list = list()
         self.set_bucket(self.target_bucket)
         self.set_window(self.window)
         self.set_offset_fine(self.offset_fine)
@@ -360,6 +367,16 @@ class RPiCoincidenceController(object):
             outdelay = self.outdelay_2hz
         return outdelay
 
+    def set_outdelay_diag(self, delay_count: np.uint32):
+        self._write_32bit_delay(delay_count, self.mode_dict["outdelay_diag"])
+        with self.attr_lock:
+            self.outdelay_diag = delay_count
+
+    def get_outdelay_diag(self):
+        with self.attr_lock:
+            outdelay = self.outdelay_diag
+        return outdelay
+
     def set_outdelay_laser(self, delay_count):
         self._write_32bit_delay(delay_count, self.mode_dict["outdelay_20hz"])
         with self.attr_lock:
@@ -400,6 +417,45 @@ class RPiCoincidenceController(object):
         with self.attr_lock:
             outdelay = self.outdelay_500hz
         return outdelay
+
+    def set_backevent_enable(self, enable: bool):
+        """
+
+        :param enable: Set to True if back events should be transmitted to the EVR
+        :return:
+        """
+        data = np.uint8(enable)
+        self._write_byte(data, self.mode_dict["backevent_enable"])
+        with self.attr_lock:
+            self.backevent_enable_flag = enable
+
+    def get_backevent_enable(self):
+        return self.backevent_enable_flag
+
+    def set_fillpattern(self, fillpattern_list: list):
+        with self.attr_lock:
+            self.fillpattern_list = fillpattern_list
+            data = [np.uint8(a) for a in fillpattern_list]
+            root.info(f"Setting fillpattern {len(fillpattern_list)} positions")
+            self._write_byte(np.uint8(1), self.mode_dict["pause_trig"])
+            time.sleep(0.001)
+
+            for b in data:
+                self._write_byte(b, self.mode_dict["fillpattern"])
+                time.sleep(0.001)
+
+            # Strobe done pin after data list is written
+            time.sleep(self.strobe_time)
+            gpio.output(self.pin_dict["done"], 1)
+            time.sleep(self.strobe_time)
+            gpio.output(self.pin_dict["done"], 0)
+            time.sleep(self.strobe_time)
+            self._write_byte(np.uint8(0), self.mode_dict["pause_trig"])
+
+    def get_fillpattern(self):
+        with self.attr_lock:
+            fillpattern = copy.copy(self.fillpattern_list)
+        return fillpattern
 
     def write_bitfile(self, filename):
         root.info(f"Writing bit file {filename} to FPGA")

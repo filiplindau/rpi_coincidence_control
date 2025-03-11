@@ -115,6 +115,20 @@ class CoincidenceDS(Device):
                                memorized=True,
                                hw_memorized=True)
 
+    outdelay_diag = attribute(label="Diagnostics trig outdelay",
+                               dtype=float,
+                               access=pt.AttrWriteType.READ_WRITE,
+                               display_level=pt.DispLevel.EXPERT,
+                               unit="s",
+                               format="%9.8f",
+                               min_value=0,
+                               max_value=65536,
+                               fget="get_outdelay_diag",
+                               fset="set_outdelay_diag",
+                               doc="Diagnostics trig output delay in seconds. Minimum step size is 13 ns.",
+                               memorized=True,
+                               hw_memorized=True)
+
     outdelay_laser = attribute(label="Laser trig outdelay",
                                dtype=float,
                                access=pt.AttrWriteType.READ_WRITE,
@@ -287,6 +301,20 @@ class CoincidenceDS(Device):
         if self.get_state() == pt.DevState.ON:
             self.controller.set_outdelay_linac(outdelay_count)
 
+    def get_outdelay_diag(self):
+        self.debug_stream("In get_outdelay_diag:")
+        dt = 1 / (2998.5e6 / 39)
+        outdelay = dt * self.controller.get_outdelay_diag()
+        return outdelay, time.time(), pt.AttrQuality.ATTR_VALID
+
+    def set_outdelay_diag(self, new_delay):
+        dt = 1 / (2998.5e6 / 39)
+        outdelay_count = int(new_delay / dt)
+        self.debug_stream("In set_outdelay_diag: New delay {0} s, {1} counts".format(outdelay_count*dt,
+                                                                                      outdelay_count))
+        if self.get_state() == pt.DevState.ON:
+            self.controller.set_outdelay_diag(outdelay_count)
+
     def get_outdelay_laser(self):
         self.debug_stream("In get_outdelay_laser:")
         dt = 1 / (2998.5e6 / 39)
@@ -329,6 +357,13 @@ class CoincidenceDS(Device):
         if self.get_state() == pt.DevState.ON:
             self.controller.set_outdelay_500hz(outdelay_count)
 
+    def set_fillpattern(self, fillpattern):
+        self.controller.set_fillpattern(fillpattern)
+
+    def get_fillpattern(self):
+        fillpattern = self.controller.get_fillpattern()
+        return fillpattern
+
     def _write_bit_file(self):
         self.set_status("INIT\nWriting FPGA bit file")
         exitcode = self.controller.write_bitfile(self.fpga_bit_file)
@@ -343,6 +378,16 @@ class CoincidenceDS(Device):
     def reset_statemachines(self):
         self.info_stream("Resetting state machines")
         self.controller.reset_statemachines()
+
+    @command(dtype_in=None)
+    def enable_backevent(self):
+        self.info_stream("Enabling back event output")
+        self.controller.set_backevent_enable(True)
+
+    @command(dtype_in=None)
+    def disable_backevent(self):
+        self.info_stream("Disabling back event output")
+        self.controller.set_backevent_enable(False)
 
 
 if __name__ == "__main__":
