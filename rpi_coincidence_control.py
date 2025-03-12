@@ -8,6 +8,7 @@ using a raspberry pi.
 """
 import copy
 import os
+import sys
 import time
 import numpy as np
 import threading
@@ -159,8 +160,16 @@ class RPiCoincidenceController(object):
     def init_gpio(self):
         root.info("Initializing pins to OUTPUT")
         gpio.setmode(gpio.BOARD)
+        fail = False
         for key, value in self.pin_dict.items():
-            gpio.setup(value, gpio.OUT)
+            try:
+                gpio.setup(value, gpio.OUT)
+                root.info(f"Setup {key} channel {value} completed")
+            except ValueError:
+                root.error(f"{key} on channel {value} FAILED")
+                fail = True
+        if fail:
+            sys.exit(1)
 
     def _write_byte(self, data, mode):
         root.debug("Writing byte {0}, mode {1}".format(data, mode))

@@ -189,7 +189,7 @@ class CoincidenceDS(Device):
 
     done_pin = device_property(dtype=int,
                                doc="RPi pin number of the done signal after 4 byte transfer",
-                               default_value=14)
+                               default_value=8)
 
     strobe_time = device_property(dtype=float,
                                   doc="Time to assert new data with strobe signal (s)",
