@@ -26,7 +26,7 @@ class CoincidenceDS(Device):
                        unit="nbr",
                        format="%3d",
                        min_value=0,
-                       max_value=255,
+                       max_value=704,
                        fget="get_bucket",
                        fset="set_bucket",
                        doc="Target bucket to inject into",
@@ -171,6 +171,10 @@ class CoincidenceDS(Device):
                                memorized=True,
                                hw_memorized=True)
 
+    n_buckets = device_property(dtype=int,
+                                doc="Number of buckets in ring",
+                                default_value=176)
+
     data_pins = device_property(dtype=pt.DevVarShortArray,
                                 doc="RPi pin numbers of the 8 data bits for FPGA transfer",
                                 default_value=[29, 31, 33, 35, 37, 40, 38, 36])
@@ -215,7 +219,8 @@ class CoincidenceDS(Device):
                                                    strobe_pin=self.strobe_pin,
                                                    strobe_time=self.strobe_time,
                                                    reset_pin=self.reset_pin,
-                                                   done_pin=self.done_pin)
+                                                   done_pin=self.done_pin,
+                                                   n_buckets=self.n_buckets)
         self.controller.set_avg_phase_advance(self.delay_step * 1e-12)
 
         self.thread = threading.Thread(target=self._write_bit_file)

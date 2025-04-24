@@ -215,10 +215,10 @@ class RPiCoincidenceController(object):
         root.info("Selecting bucket {0}".format(target_bucket))
         with self.attr_lock:
             offset = target_bucket * 4 + self.offset_coarse
-            if offset > 255:
+            if offset > self.n_buckets * 4:
                 root.error("Target bucket {0} out of range, resulting offset {1}".format(target_bucket, offset))
                 raise ValueError("Target bucket {0} out of range, resulting offset {1}".format(target_bucket, offset))
-            self._write_byte(offset, self.mode_dict["bucket"])
+            self._write_32bit_delay(offset, self.mode_dict["bucket"])
             self.target_bucket = target_bucket
         root.info(f"New bucket {self.get_bucket()}")
 
