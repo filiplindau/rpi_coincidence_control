@@ -33,19 +33,19 @@ class CoincidenceDS(Device):
                        memorized=True,
                        hw_memorized=True)
 
-    time_window = attribute(label="Time window",
-                            dtype=float,
-                            access=pt.AttrWriteType.READ_WRITE,
-                            display_level=pt.DispLevel.EXPERT,
-                            unit="ps",
-                            format="%4.1f",
-                            min_value=0.0,
-                            max_value=2000.0,
-                            fget="get_timewindow",
-                            fset="set_timewindow",
-                            doc="Time window for coincidence to trigger",
-                            memorized=True,
-                            hw_memorized=True)
+    # time_window = attribute(label="Time window",
+    #                         dtype=float,
+    #                         access=pt.AttrWriteType.READ_WRITE,
+    #                         display_level=pt.DispLevel.EXPERT,
+    #                         unit="ps",
+    #                         format="%4.1f",
+    #                         min_value=0.0,
+    #                         max_value=2000.0,
+    #                         fget="get_timewindow",
+    #                         fset="set_timewindow",
+    #                         doc="Time window for coincidence to trigger",
+    #                         memorized=True,
+    #                         hw_memorized=True)
 
     delay_fine_offset = attribute(label="Delay fine offset",
                                   dtype=int,
@@ -171,9 +171,24 @@ class CoincidenceDS(Device):
                                memorized=True,
                                hw_memorized=True)
 
+    backevent_enable_state = attribute(label="Back event enable state",
+                                       dtype=bool,
+                                       access=pt.AttrWriteType.READ,
+                                       display_level=pt.DispLevel.OPERATOR,
+                                       fget="get_backevent_enable",
+                                       doc="Return state of back event enable")
+
     n_buckets = device_property(dtype=int,
                                 doc="Number of buckets in ring",
                                 default_value=176)
+
+    time_window = device_property(dtype=float,
+                                doc="Coincidence time window in ps",
+                                default_value=300)
+
+    clock_multiplier = device_property(dtype=int,
+                                       doc="Internal clock is base clock (77/2 MHz) multiplied by this number",
+                                       default_value=1)
 
     data_pins = device_property(dtype=pt.DevVarShortArray,
                                 doc="RPi pin numbers of the 8 data bits for FPGA transfer",
@@ -209,8 +224,8 @@ class CoincidenceDS(Device):
 
     def init_device(self):
         self.debug_stream("In init_device:")
-        Device.init_device(self)
         self.set_state(pt.DevState.INIT)
+        self._backevent_enable_data = False
         self.debug_stream("data_pins: {0}".format(self.data_pins))
         self.set_status("INIT\nCreating FPGA controller")
 
@@ -222,7 +237,9 @@ class CoincidenceDS(Device):
                                                    done_pin=self.done_pin,
                                                    n_buckets=self.n_buckets)
         self.controller.set_avg_phase_advance(self.delay_step * 1e-12)
-
+        Device.init_device(self)
+        self.controller.set_window(self.time_window)
+        self._dt = 1 / (self.clock_multiplier * 2998.5e6 / 39)
         self.thread = threading.Thread(target=self._write_bit_file)
         self.thread.start()
         # self.append_status("Writing FPGA bit file")
@@ -294,70 +311,60 @@ class CoincidenceDS(Device):
 
     def get_outdelay_linac(self):
         self.debug_stream("In get_outdelay_linac:")
-        dt = 1 / (2998.5e6 / 39)
-        outdelay = dt * self.controller.get_outdelay_linac()
+        outdelay = self._dt * self.controller.get_outdelay_linac()
         return outdelay, time.time(), pt.AttrQuality.ATTR_VALID
 
     def set_outdelay_linac(self, new_delay):
-        dt = 1 / (2998.5e6 / 39)
-        outdelay_count = int(new_delay / dt)
-        self.debug_stream("In set_outdelay_linac: New delay {0} s, {1} counts".format(outdelay_count*dt,
+        outdelay_count = int(new_delay / self._dt)
+        self.debug_stream("In set_outdelay_linac: New delay {0} s, {1} counts".format(outdelay_count*self._dt,
                                                                                       outdelay_count))
         if self.get_state() == pt.DevState.ON:
             self.controller.set_outdelay_linac(outdelay_count)
 
     def get_outdelay_diag(self):
         self.debug_stream("In get_outdelay_diag:")
-        dt = 1 / (2998.5e6 / 39)
-        outdelay = dt * self.controller.get_outdelay_diag()
+        outdelay = self._dt * self.controller.get_outdelay_diag()
         return outdelay, time.time(), pt.AttrQuality.ATTR_VALID
 
     def set_outdelay_diag(self, new_delay):
-        dt = 1 / (2998.5e6 / 39)
-        outdelay_count = int(new_delay / dt)
-        self.debug_stream("In set_outdelay_diag: New delay {0} s, {1} counts".format(outdelay_count*dt,
+        outdelay_count = int(new_delay / self._dt)
+        self.debug_stream("In set_outdelay_diag: New delay {0} s, {1} counts".format(outdelay_count*self._dt,
                                                                                       outdelay_count))
         if self.get_state() == pt.DevState.ON:
             self.controller.set_outdelay_diag(outdelay_count)
 
     def get_outdelay_laser(self):
         self.debug_stream("In get_outdelay_laser:")
-        dt = 1 / (2998.5e6 / 39)
-        outdelay = dt * self.controller.get_outdelay_laser()
+        outdelay = self._dt * self.controller.get_outdelay_laser()
         return outdelay, time.time(), pt.AttrQuality.ATTR_VALID
 
     def set_outdelay_laser(self, new_delay):
-        dt = 1 / (2998.5e6 / 39)
-        outdelay_count = int(new_delay / dt)
-        self.debug_stream("In set_outdelay_laser: New delay {0} s, {1} counts".format(outdelay_count*dt,
+        outdelay_count = int(new_delay / self._dt)
+        self.debug_stream("In set_outdelay_laser: New delay {0} s, {1} counts".format(outdelay_count*self._dt,
                                                                                       outdelay_count))
         if self.get_state() == pt.DevState.ON:
             self.controller.set_outdelay_laser(outdelay_count)
 
     def get_outdelay_100hz(self):
         self.debug_stream("In get_outdelay_100hz:")
-        dt = 1 / (2998.5e6 / 39)
-        outdelay = dt * self.controller.get_outdelay_100hz()
+        outdelay = self._dt * self.controller.get_outdelay_100hz()
         return outdelay, time.time(), pt.AttrQuality.ATTR_VALID
 
     def set_outdelay_100hz(self, new_delay):
-        dt = 1 / (2998.5e6 / 39)
-        outdelay_count = int(new_delay / dt)
-        self.debug_stream("In set_outdelay_100hz: New delay {0} s, {1} counts".format(outdelay_count*dt,
+        outdelay_count = int(new_delay / self._dt)
+        self.debug_stream("In set_outdelay_100hz: New delay {0} s, {1} counts".format(outdelay_count*self._dt,
                                                                                       outdelay_count))
         if self.get_state() == pt.DevState.ON:
             self.controller.set_outdelay_100hz(outdelay_count)
 
     def get_outdelay_500hz(self):
         self.debug_stream("In get_outdelay_500hz:")
-        dt = 1 / (2998.5e6 / 39)
-        outdelay = dt * self.controller.get_outdelay_500hz()
+        outdelay = self._dt * self.controller.get_outdelay_500hz()
         return outdelay, time.time(), pt.AttrQuality.ATTR_VALID
 
     def set_outdelay_500hz(self, new_delay):
-        dt = 1 / (2998.5e6 / 39)
-        outdelay_count = int(new_delay / dt)
-        self.debug_stream("In set_outdelay_500hz: New delay {0} s, {1} counts".format(outdelay_count*dt,
+        outdelay_count = int(new_delay / self._dt)
+        self.debug_stream("In set_outdelay_500hz: New delay {0} s, {1} counts".format(outdelay_count*self._dt,
                                                                                       outdelay_count))
         if self.get_state() == pt.DevState.ON:
             self.controller.set_outdelay_500hz(outdelay_count)
@@ -369,15 +376,43 @@ class CoincidenceDS(Device):
         fillpattern = self.controller.get_fillpattern()
         return fillpattern
 
+    def get_backevent_enable(self):
+        be = self.controller.get_backevent_enable()
+        return be
+
     def _write_bit_file(self):
         self.set_status("INIT\nWriting FPGA bit file")
         exitcode = self.controller.write_bitfile(self.fpga_bit_file)
         if exitcode == 0:
-            self.set_status("Ready")
             self.set_state(pt.DevState.ON)
+            self.update_status("Ready")
+            self.set_bucket(self.controller.get_bucket())
+            # self.set_timewindow(self.controller.get_window())
+            self.set_laser_trig(self.controller.get_laser_trig())
+            self.set_ring_rf(self.controller.get_ring_rf_source())
+            self.set_offset_fine(self.controller.get_offset_fine())
+            self.set_offset_coarse(self.controller.get_offset_coarse())
+            self.set_outdelay_linac(self.controller.get_outdelay_linac())
+            self.set_outdelay_diag(self.controller.get_outdelay_diag())
+            self.set_outdelay_laser(self.controller.get_outdelay_laser())
+            self.set_outdelay_100hz(self.controller.get_outdelay_100hz())
+            self.set_outdelay_500hz(self.controller.get_outdelay_500hz())
+            self.disable_backevent()
         else:
-            self.set_status(f"Error writing FPGA bitfile: {exitcode}")
             self.set_state(pt.DevState.ALARM)
+            self.update_status(f"Error writing FPGA bitfile: {exitcode}")
+
+    def update_status(self, msg=None):
+        if msg is None:
+            s = self.get_status().split("\n")[0]
+        else:
+            s = msg
+        if self.get_state() in [pt.DevState.ON, pt.DevState.FAULT, pt.DevState.ALARM]:
+            if self._backevent_enable_data:
+                s += "\n\nBack events ENABLED"
+            else:
+                s += "\n\nBack events DISABLED"
+        self.set_status(s)
 
     @command(dtype_in=None)
     def reset_statemachines(self):
@@ -388,11 +423,15 @@ class CoincidenceDS(Device):
     def enable_backevent(self):
         self.info_stream("Enabling back event output")
         self.controller.set_backevent_enable(True)
+        self._backevent_enable_data = True
+        self.update_status(None)
 
     @command(dtype_in=None)
     def disable_backevent(self):
         self.info_stream("Disabling back event output")
         self.controller.set_backevent_enable(False)
+        self._backevent_enable_data = False
+        self.update_status(None)
 
 
 if __name__ == "__main__":
