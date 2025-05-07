@@ -224,10 +224,29 @@ class CoincidenceDS(Device):
 
     def init_device(self):
         self.debug_stream("In init_device:")
+        Device.init_device(self)
         self.set_state(pt.DevState.INIT)
         self._backevent_enable_data = False
         self.debug_stream("data_pins: {0}".format(self.data_pins))
         self.set_status("INIT\nCreating FPGA controller")
+        try:
+            if len(self.data_pins) != 8:
+                self.set_status(f"Device property 'data_pins' must have 8 values. Got {self.data_pins}.")
+                self.set_state(pt.DevState.FAULT)
+                return
+        except TypeError:
+            self.set_status(f"Device property 'data_pins' must have 8 values. Got {self.data_pins}.")
+            self.set_state(pt.DevState.FAULT)
+            return
+        try:
+            if len(self.mode_pins) != 4:
+                self.set_status(f"Device property 'mode_pins' must have 4 values. Got {self.mode_pins}.")
+                self.set_state(pt.DevState.FAULT)
+                return
+        except TypeError:
+            self.set_status(f"Device property 'mode_pins' must have 4 values. Got {self.mode_pins}.")
+            self.set_state(pt.DevState.FAULT)
+            return
 
         self.controller = RPiCoincidenceController(data_pins=self.data_pins,
                                                    mode_pins=self.mode_pins,
@@ -237,7 +256,6 @@ class CoincidenceDS(Device):
                                                    done_pin=self.done_pin,
                                                    n_buckets=self.n_buckets)
         self.controller.set_avg_phase_advance(self.delay_step * 1e-12)
-        Device.init_device(self)
         self.controller.set_window(self.time_window)
         self._dt = 1 / (self.clock_multiplier * 2998.5e6 / 39)
         self.thread = threading.Thread(target=self._write_bit_file)
