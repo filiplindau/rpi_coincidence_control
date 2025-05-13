@@ -218,8 +218,8 @@ class RPiCoincidenceController(object):
             if offset > self.n_buckets * 4:
                 root.error("Target bucket {0} out of range, resulting offset {1}".format(target_bucket, offset))
                 raise ValueError("Target bucket {0} out of range, resulting offset {1}".format(target_bucket, offset))
-            self._write_32bit_delay(offset, self.mode_dict["bucket"])
             self.target_bucket = target_bucket
+        self._write_32bit_delay(offset, self.mode_dict["bucket"])
         root.info(f"New bucket {self.get_bucket()}")
 
     def get_bucket(self):
