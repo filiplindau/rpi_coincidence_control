@@ -136,6 +136,7 @@ class RPiCoincidenceController(object):
         self.init_gpio()
 
         self.attr_lock = threading.Lock()
+        self.writing_bitfile_flag = False
 
         self.target_bucket = 0
         self.n_buckets = n_buckets
@@ -173,6 +174,9 @@ class RPiCoincidenceController(object):
 
     def _write_byte(self, data, mode):
         root.debug("Writing byte {0}, mode {1}".format(data, mode))
+        if self.writing_bitfile_flag:
+            root.info("Writing bitfile, cannot write to device")
+            return
         # data_shift = data
         # output_list = list()
         # for bit in range(8):
@@ -468,9 +472,14 @@ class RPiCoincidenceController(object):
 
     def write_bitfile(self, filename):
         root.info(f"Writing bit file {filename} to FPGA")
+        with self.attr_lock:
+            self.writing_bitfile_flag = True
         cmd = f"djtgcfg prog -d CmodS6 -i 0 -f {filename}"
         exitcode = os.system(cmd)
         root.info(f"Command '{cmd}' returned {exitcode}")
+        time.sleep(2)
+        with self.attr_lock:
+            self.writing_bitfile_flag = False
         return exitcode
 
     def reset_statemachines(self):
