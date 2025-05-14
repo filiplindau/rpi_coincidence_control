@@ -14,6 +14,7 @@ from PyTango.server import attribute
 from PyTango.server import device_property
 from rpi_coincidence_control import RPiCoincidenceController
 import threading
+import numpy as np
 
 
 class CoincidenceDS(Device):
@@ -31,7 +32,7 @@ class CoincidenceDS(Device):
                        fset="set_bucket",
                        doc="Target bucket to inject into",
                        memorized=True,
-                       hw_memorized=True)
+                       hw_memorized=False)
 
     # time_window = attribute(label="Time window",
     #                         dtype=float,
@@ -60,7 +61,7 @@ class CoincidenceDS(Device):
                                   doc="Delay time offset for coincidence generation, "
                                       "set for ring bucket fill rate optimization",
                                   memorized=True,
-                                  hw_memorized=True)
+                                  hw_memorized=False)
 
     delay_coarse_offset = attribute(label="Delay 2.5 ns steps",
                                     dtype=int,
@@ -75,7 +76,7 @@ class CoincidenceDS(Device):
                                     doc="Delay time offset for coincidence generation, "
                                         "set for ring bucket fill rate optimization. Each step is 2.5 ns.",
                                     memorized=True,
-                                    hw_memorized=True)
+                                    hw_memorized=False)
 
     laser_trig = attribute(label="Laser trigger source",
                            dtype=str,
@@ -87,7 +88,7 @@ class CoincidenceDS(Device):
                            fset="set_laser_trig",
                            doc="Select laser trigger source MRF or COINCIDENCE",
                            memorized=True,
-                           hw_memorized=True)
+                           hw_memorized=False)
 
     ring_rf = attribute(label="Ring RF source",
                         dtype=str,
@@ -99,7 +100,7 @@ class CoincidenceDS(Device):
                         fset="set_ring_rf",
                         doc="Select ring RF source REV_CLOCK or 100MHZ",
                         memorized=True,
-                        hw_memorized=True)
+                        hw_memorized=False)
 
     outdelay_linac = attribute(label="Linac trig outdelay",
                                dtype=float,
@@ -113,7 +114,7 @@ class CoincidenceDS(Device):
                                fset="set_outdelay_linac",
                                doc="Linac trig output delay in seconds. Minimum step size is 13 ns.",
                                memorized=True,
-                               hw_memorized=True)
+                               hw_memorized=False)
 
     outdelay_diag = attribute(label="Diagnostics trig outdelay",
                                dtype=float,
@@ -127,7 +128,7 @@ class CoincidenceDS(Device):
                                fset="set_outdelay_diag",
                                doc="Diagnostics trig output delay in seconds. Minimum step size is 13 ns.",
                                memorized=True,
-                               hw_memorized=True)
+                               hw_memorized=False)
 
     outdelay_laser = attribute(label="Laser trig outdelay",
                                dtype=float,
@@ -141,7 +142,7 @@ class CoincidenceDS(Device):
                                fset="set_outdelay_laser",
                                doc="Laser trig output delay in seconds. Minimum step size is 13 ns.",
                                memorized=True,
-                               hw_memorized=True)
+                               hw_memorized=False)
 
     outdelay_100hz = attribute(label="Laser 100 Hz trig outdelay",
                                dtype=float,
@@ -155,7 +156,7 @@ class CoincidenceDS(Device):
                                fset="set_outdelay_100hz",
                                doc="Laser 100 Hz trig output delay in seconds. Minimum step size is 13 ns.",
                                memorized=True,
-                               hw_memorized=True)
+                               hw_memorized=False)
 
     outdelay_500hz = attribute(label="Laser 500 Hz trig outdelay",
                                dtype=float,
@@ -169,7 +170,7 @@ class CoincidenceDS(Device):
                                fset="set_outdelay_500hz",
                                doc="Laser 500 Hz trig output delay in seconds. Minimum step size is 13 ns.",
                                memorized=True,
-                               hw_memorized=True)
+                               hw_memorized=False)
 
     backevent_enable_state = attribute(label="Back event enable state",
                                        dtype=bool,
@@ -248,6 +249,12 @@ class CoincidenceDS(Device):
             self.set_state(pt.DevState.FAULT)
             return
 
+        try:
+            bucket_tmp = self.controller.get_bucket()
+
+        except NameError:
+            bucket_tmp = 0
+
         self.controller = RPiCoincidenceController(data_pins=self.data_pins,
                                                    mode_pins=self.mode_pins,
                                                    strobe_pin=self.strobe_pin,
@@ -257,7 +264,8 @@ class CoincidenceDS(Device):
                                                    n_buckets=self.n_buckets)
         self.controller.set_avg_phase_advance(self.delay_step * 1e-12)
         self.controller.set_window(self.time_window)
-        self._dt = 1 / (self.clock_multiplier * 2998.5e6 / 39)
+        self._dt = 1 / (self.clock_multiplier * 2998.5e6 / 39 / 2)
+        self.info_stream(f"Clock multiplier {self.clock_multiplier} => {self._dt * 1e9:.3f} ns step")
         self.thread = threading.Thread(target=self._write_bit_file)
         self.thread.start()
         # self.append_status("Writing FPGA bit file")
@@ -401,24 +409,58 @@ class CoincidenceDS(Device):
     def _write_bit_file(self):
         self.set_status(f"INIT\nWriting FPGA bit file {self.fpga_bit_file}")
         exitcode = self.controller.write_bitfile(self.fpga_bit_file)
-        time.sleep(1)
+        time.sleep(4)
         if exitcode == 0:
-            self.set_state(pt.DevState.ON)
-            self.update_status("Ready")
-            self.controller.set_bucket(self.controller.get_bucket())
-            # self.set_timewindow(self.controller.get_window())
-            self.controller.set_laser_trig(self.controller.get_laser_trig())
-            self.controller.set_ring_rf(self.controller.get_ring_rf_source())
-            self.controller.set_offset_fine(self.controller.get_offset_fine())
-            self.controller.set_offset_coarse(self.controller.get_offset_coarse())
-            self.controller.set_outdelay_linac(self.controller.get_outdelay_linac())
-            self.controller.set_outdelay_diag(self.controller.get_outdelay_diag())
-            self.controller.set_outdelay_laser(self.controller.get_outdelay_laser())
-            self.controller.set_outdelay_100hz(self.controller.get_outdelay_100hz())
-            self.controller.set_outdelay_500hz(self.controller.get_outdelay_500hz())
+            self.update_status("Getting memorized values")
+            db = pt.Util.instance().get_database()
+            dev_name = self.get_name()
+
+            def get_attr_value_from_db(db, dev_name, attr_name, default_value):
+                prop_query = {attr_name: ["__value"]}
+                try:
+                    res = db.get_device_attribute_property(dev_name, prop_query)
+                except Exception as e:
+                    self.error_stream(f"DB query failed: {e}")
+                    return default_value
+
+                if attr_name in res and '__value' in res[attr_name]:
+                    val_list = res[attr_name]['__value']  # sequence of strings
+                    if val_list:
+                        # Convert the stored string value to the correct type (float here)
+                        last_value_str = val_list[0]
+                        self.debug_stream(f"Memorized value of {attr_name}: {last_value_str}")
+                        # Now you can use last_value as needed
+                        # e.g. set an internal variable or call the write callback manually
+                        return last_value_str
+                    else:
+                        self.warning_stream(f"No stored value for attribute {attr_name}")
+                        return default_value
+                else:
+                    self.warning_stream(f"Attribute {attr_name} not found in DB or has no __value")
+                    return default_value
+
+            value = int(get_attr_value_from_db(db, dev_name, "bucket", 0))
+            self.controller.set_bucket(value)
+            value = int(get_attr_value_from_db(db, dev_name, "delay_fine_offset", 0))
+            self.controller.set_offset_fine(value)
+            value = int(get_attr_value_from_db(db, dev_name, "delay_coarse_offset", 0))
+            self.controller.set_offset_coarse(value)
+            dt = 1 / (self.clock_multiplier * 2998.5e6 / 39 / 2)
+            value = int(get_attr_value_from_db(db, dev_name, "outdelay_linac", 0.008) / dt)
+            self.controller.set_outdelay_linac(value)
+            value = np.uint32(get_attr_value_from_db(db, dev_name, "outdelay_diag", 0.008) / dt)
+            self.controller.set_outdelay_diag(value)
+            value = np.uint32(get_attr_value_from_db(db, dev_name, "outdelay_laser", 0.008) / dt)
+            self.controller.set_outdelay_laser(value)
+            value = np.uint32(get_attr_value_from_db(db, dev_name, "outdelay_100hz", 0.008) / dt)
+            self.controller.set_outdelay_100hz(value)
+            value = np.uint32(get_attr_value_from_db(db, dev_name, "outdelay_500hz", 0) / dt)
+            self.controller.set_outdelay_500hz(value)
             self.controller.set_backevent_enable(False)
             self._backevent_enable_data = False
-#            self.disable_backevent()
+
+            self.update_status("Ready")
+            self.set_state(pt.DevState.ON)
         else:
             self.set_state(pt.DevState.ALARM)
             self.update_status(f"Error writing FPGA bitfile: {exitcode}")
