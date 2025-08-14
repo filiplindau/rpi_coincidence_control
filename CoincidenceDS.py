@@ -107,12 +107,12 @@ class CoincidenceDS(Device):
                                access=pt.AttrWriteType.READ_WRITE,
                                display_level=pt.DispLevel.EXPERT,
                                unit="s",
-                               format="%9.8f",
+                               format="%10.9f",
                                min_value=0,
                                max_value=65536,
                                fget="get_outdelay_linac",
                                fset="set_outdelay_linac",
-                               doc="Linac trig output delay in seconds. Minimum step size is 13 ns.",
+                               doc="Linac trig output delay in seconds. Minimum step size is 13 ns / clock multiplier (=8 normally).",
                                memorized=True,
                                hw_memorized=False)
 
@@ -121,12 +121,12 @@ class CoincidenceDS(Device):
                                access=pt.AttrWriteType.READ_WRITE,
                                display_level=pt.DispLevel.EXPERT,
                                unit="s",
-                               format="%9.8f",
+                               format="%10.9f",
                                min_value=0,
                                max_value=65536,
                                fget="get_outdelay_diag",
                                fset="set_outdelay_diag",
-                               doc="Diagnostics trig output delay in seconds. Minimum step size is 13 ns.",
+                               doc="Diagnostics trig output delay in seconds. Minimum step size is 13 ns / clock multiplier (=8 normally).",
                                memorized=True,
                                hw_memorized=False)
 
@@ -135,12 +135,12 @@ class CoincidenceDS(Device):
                                access=pt.AttrWriteType.READ_WRITE,
                                display_level=pt.DispLevel.EXPERT,
                                unit="s",
-                               format="%9.8f",
+                               format="%10.9f",
                                min_value=0,
                                max_value=65536,
                                fget="get_outdelay_laser",
                                fset="set_outdelay_laser",
-                               doc="Laser trig output delay in seconds. Minimum step size is 13 ns.",
+                               doc="Laser trig output delay in seconds. Minimum step size is 13 ns / clock multiplier (=8 normally).",
                                memorized=True,
                                hw_memorized=False)
 
@@ -149,12 +149,12 @@ class CoincidenceDS(Device):
                                access=pt.AttrWriteType.READ_WRITE,
                                display_level=pt.DispLevel.EXPERT,
                                unit="s",
-                               format="%9.8f",
+                               format="%10.9f",
                                min_value=0,
                                max_value=65536,
                                fget="get_outdelay_100hz",
                                fset="set_outdelay_100hz",
-                               doc="Laser 100 Hz trig output delay in seconds. Minimum step size is 13 ns.",
+                               doc="Laser 100 Hz trig output delay in seconds. Minimum step size is 13 ns / clock multiplier (=8 normally).",
                                memorized=True,
                                hw_memorized=False)
 
@@ -163,13 +163,61 @@ class CoincidenceDS(Device):
                                access=pt.AttrWriteType.READ_WRITE,
                                display_level=pt.DispLevel.EXPERT,
                                unit="s",
-                               format="%9.8f",
+                               format="%10.9f",
                                min_value=0,
                                max_value=65536,
                                fget="get_outdelay_500hz",
                                fset="set_outdelay_500hz",
-                               doc="Laser 500 Hz trig output delay in seconds. Minimum step size is 13 ns.",
+                               doc="Laser 500 Hz trig output delay in seconds. Minimum step size is 13 ns / clock multiplier (=8 normally).",
                                memorized=True,
+                               hw_memorized=False)
+
+    outdelay_linac_counter = attribute(label="Linac trig outdelay FPGA counter",
+                               dtype=int,
+                               access=pt.AttrWriteType.READ,
+                               display_level=pt.DispLevel.EXPERT,
+                               unit="counts",
+                               format="%9d",
+                               min_value=0,
+                               fget="get_outdelay_linac_count",
+                               doc="Linac trig output delay in FPGA clock counts.",
+                               memorized=False,
+                               hw_memorized=False)
+
+    outdelay_laser_counter = attribute(label="Laser outdelay FPGA counter",
+                               dtype=int,
+                               access=pt.AttrWriteType.READ,
+                               display_level=pt.DispLevel.EXPERT,
+                               unit="counts",
+                               format="%9d",
+                               min_value=0,
+                               fget="get_outdelay_laser_count",
+                               doc="Laser chopper wheel output delay in FPGA clock counts.",
+                               memorized=False,
+                               hw_memorized=False)
+
+    outdelay_100hz_counter = attribute(label="Laser 100Hz trig outdelay FPGA counter",
+                               dtype=int,
+                               access=pt.AttrWriteType.READ,
+                               display_level=pt.DispLevel.EXPERT,
+                               unit="counts",
+                               format="%9d",
+                               min_value=0,
+                               fget="get_outdelay_100hz_count",
+                               doc="Laser 100Hz trig output delay in FPGA clock counts.",
+                               memorized=False,
+                               hw_memorized=False)
+
+    outdelay_500hz_counter = attribute(label="Laser 500Hz trig outdelay FPGA counter",
+                               dtype=int,
+                               access=pt.AttrWriteType.READ,
+                               display_level=pt.DispLevel.EXPERT,
+                               unit="counts",
+                               format="%9d",
+                               min_value=0,
+                               fget="get_outdelay_500hz_count",
+                               doc="Laser 500Hz trig output delay in FPGA clock counts.",
+                               memorized=False,
                                hw_memorized=False)
 
     backevent_enable_state = attribute(label="Back event enable state",
@@ -248,12 +296,6 @@ class CoincidenceDS(Device):
             self.set_status(f"Device property 'mode_pins' must have 4 values. Got {self.mode_pins}.")
             self.set_state(pt.DevState.FAULT)
             return
-
-        try:
-            bucket_tmp = self.controller.get_bucket()
-
-        except NameError:
-            bucket_tmp = 0
 
         self.controller = RPiCoincidenceController(data_pins=self.data_pins,
                                                    mode_pins=self.mode_pins,
@@ -395,6 +437,26 @@ class CoincidenceDS(Device):
         if self.get_state() == pt.DevState.ON:
             self.controller.set_outdelay_500hz(outdelay_count)
 
+    def get_outdelay_linac_count(self):
+        self.debug_stream("In get_outdelay_linac_count:")
+        count = self.controller.get_outdelay_linac()
+        return count
+
+    def get_outdelay_laser_count(self):
+        self.debug_stream("In get_outdelay_laser_count:")
+        count = self.controller.get_outdelay_laser()
+        return count
+
+    def get_outdelay_100hz_count(self):
+        self.debug_stream("In get_outdelay_100hz_count:")
+        count = self.controller.get_outdelay_100hz()
+        return count
+
+    def get_outdelay_500hz_count(self):
+        self.debug_stream("In get_outdelay_500hz_count:")
+        count = self.controller.get_outdelay_500hz()
+        return count
+
     def set_fillpattern(self, fillpattern):
         self.controller.set_fillpattern(fillpattern)
 
@@ -446,21 +508,21 @@ class CoincidenceDS(Device):
             value = int(get_attr_value_from_db(db, dev_name, "delay_coarse_offset", 0))
             self.controller.set_offset_coarse(value)
             dt = 1 / (self.clock_multiplier * 2998.5e6 / 39 / 2)
-            value = int(get_attr_value_from_db(db, dev_name, "outdelay_linac", 0.008) / dt)
+            value = int(np.round(float(get_attr_value_from_db(db, dev_name, "outdelay_linac", 0.008)) / dt))
             self.controller.set_outdelay_linac(value)
-            value = np.uint32(get_attr_value_from_db(db, dev_name, "outdelay_diag", 0.008) / dt)
+            value = np.uint32(np.round(float(get_attr_value_from_db(db, dev_name, "outdelay_diag", 0.008)) / dt))
             self.controller.set_outdelay_diag(value)
-            value = np.uint32(get_attr_value_from_db(db, dev_name, "outdelay_laser", 0.008) / dt)
+            value = np.uint32(np.round(float(get_attr_value_from_db(db, dev_name, "outdelay_laser", 0.008)) / dt))
             self.controller.set_outdelay_laser(value)
-            value = np.uint32(get_attr_value_from_db(db, dev_name, "outdelay_100hz", 0.008) / dt)
+            value = np.uint32(np.round(float(get_attr_value_from_db(db, dev_name, "outdelay_100hz", 0.008)) / dt))
             self.controller.set_outdelay_100hz(value)
-            value = np.uint32(get_attr_value_from_db(db, dev_name, "outdelay_500hz", 0) / dt)
+            value = np.uint32(np.round(float(get_attr_value_from_db(db, dev_name, "outdelay_500hz", 0)) / dt))
             self.controller.set_outdelay_500hz(value)
             self.controller.set_backevent_enable(False)
             self._backevent_enable_data = False
 
-            self.update_status("Ready")
             self.set_state(pt.DevState.ON)
+            self.update_status("Ready")
         else:
             self.set_state(pt.DevState.ALARM)
             self.update_status(f"Error writing FPGA bitfile: {exitcode}")
