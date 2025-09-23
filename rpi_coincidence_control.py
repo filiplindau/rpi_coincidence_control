@@ -13,6 +13,7 @@ import time
 import numpy as np
 import threading
 import logging
+from enum import Enum
 
 root = logging.getLogger()
 while len(root.handlers):
@@ -37,8 +38,9 @@ class GPIODummy(object):
     def output(self, pin_list, value_list):
         root.info("Raspberry output pins: {0} to {1}".format(pin_list, value_list))
 
-    def input(self, pin_list, value_list):
-        root.info("Raspberry input pins: {0} to {1}".format(pin_list, value_list))
+    def input(self, pin):
+        root.info("Raspberry input pin: {0}".format(pin))
+        return False
 
     def setup(self, channel_list, dir_list):
         root.info("Raspberry setup: {0} direction {1}".format(channel_list, dir_list))
@@ -53,8 +55,14 @@ except ImportError:
     gpio = GPIODummy()
 
 
+class DataDir(Enum):
+    READ = 0
+    WRITE = 1
+    UNKNOWN = 2
+
+
 class RPiCoincidenceController(object):
-    def __init__(self, data_pins=None, mode_pins=[32, 22, 18, 16], strobe_pin=12, strobe_time=0.005, reset_pin=None, done_pin=None, n_buckets=176):
+    def __init__(self, data_pins=None, mode_pins=[32, 22, 18, 16], strobe_pin=12, strobe_time=0.005, reset_pin=None, done_pin=None, read_pin=None, n_buckets=176):
         self.pin_dict = dict()
         if data_pins is None:
             self.pin_dict["d0"] = 29
@@ -83,6 +91,7 @@ class RPiCoincidenceController(object):
         self.pin_dict["strobe"] = strobe_pin
         self.pin_dict["reset"] = reset_pin
         self.pin_dict["done"] = done_pin
+        self.pin_dict["read"] = read_pin
 
         self.pin_list = list()
         self.pin_list.append(self.pin_dict["d0"])
@@ -115,6 +124,18 @@ class RPiCoincidenceController(object):
         self.mode_dict["outdelay_diag"] = 0b1100
         self.mode_dict["backevent_enable"] = 0b1101
         self.mode_dict["fillpattern"] = 0b1110
+
+        self.data_pin_list = list()
+        self.data_pin_list.append(self.pin_dict["d0"])
+        self.data_pin_list.append(self.pin_dict["d1"])
+        self.data_pin_list.append(self.pin_dict["d2"])
+        self.data_pin_list.append(self.pin_dict["d3"])
+        self.data_pin_list.append(self.pin_dict["d4"])
+        self.data_pin_list.append(self.pin_dict["d5"])
+        self.data_pin_list.append(self.pin_dict["d6"])
+        self.data_pin_list.append(self.pin_dict["d7"])
+
+        self.data_dir = DataDir.UNKNOWN
 
         self.strobe_time = strobe_time
         self.laser_freq = 2998.5e6 / 39
@@ -158,6 +179,16 @@ class RPiCoincidenceController(object):
         self.set_ring_rf_source("REV_CLOCK")
         self.set_laser_trig("COINCIDENCE")
 
+        self.status_dict = dict()
+        self.status_dict["outdelay_linac"] = None
+        self.status_dict["outdelay_20hz"] = None
+        self.status_dict["outdelay_100hz"] = None
+        self.status_dict["outdelay_500hz"] = None
+        self.status_dict["outdelay_diag"] = None
+        self.status_dict["offset_coarse"] = None
+        self.status_dict["offset_fine"] = None
+        self.status_dict["pll_locked"] = None
+
     def init_gpio(self):
         root.info("Initializing pins to OUTPUT")
         gpio.setmode(gpio.BOARD)
@@ -171,6 +202,30 @@ class RPiCoincidenceController(object):
                 fail = True
         if fail:
             sys.exit(1)
+        self.data_dir = DataDir.WRITE
+
+    def _set_data_dir(self, data_dir: DataDir):
+        """
+        Set data GPIO pins to the correct in/out setting for desired operation.
+        This should be called from within a locked context to avoid race conditions.
+        :param data_dir: READ/WRITE
+        :return:
+        """
+        if data_dir == self.data_dir:
+            root.debug(f"Already in {data_dir} mode")
+            return
+        fail = False
+        gpio_val = gpio.OUT if data_dir == DataDir.WRITE else gpio.IN
+        for ind, value in enumerate(self.data_pin_list):
+            try:
+                gpio.setup(value, gpio_val)
+                root.debug(f"Setup {ind} channel {value} completed")
+            except ValueError:
+                root.error(f"{ind} on channel {value} FAILED")
+                fail = True
+        if fail:
+            sys.exit(1)
+        self.data_dir = data_dir
 
     def _write_byte(self, data, mode):
         root.debug("Writing byte {0}, mode {1}".format(data, mode))
@@ -182,6 +237,10 @@ class RPiCoincidenceController(object):
         # for bit in range(8):
         #     output_list.append(data_shift & 1)
         #     data_shift >>= 1
+
+        self._set_data_dir(DataDir.WRITE)
+        gpio.output(self.pin_dict["read"], 0)
+        gpio.output(self.pin_dict["strobe"], 0)
 
         data_list = list(np.unpackbits(np.uint8(data))[::-1].astype(int))
         mode_list = list(np.unpackbits(np.uint8(mode))[::-1].astype(int))[0:4]
@@ -214,6 +273,31 @@ class RPiCoincidenceController(object):
             time.sleep(self.strobe_time)
 
             self._write_byte(np.uint8(0), self.mode_dict["pause_trig"])
+
+    def _read_32bit_word(self):
+        if self.writing_bitfile_flag:
+            root.info("Writing bitfile, cannot read from device")
+            return -1
+
+        with self.attr_lock:
+            self._set_data_dir(DataDir.READ)
+            gpio.output(self.pin_dict["read"], 1)
+            gpio.output(self.pin_dict["strobe"], 0)
+            data_value = 0
+            for b in range(4):
+                data_byte = 0
+                for ind in range(8):
+                    data_byte += 2**ind * int(gpio.input(self.data_pin_list[ind]))
+                data_value += 2**(8*b) * data_byte
+            gpio.output(self.pin_dict["read"], 0)
+            gpio.output(self.pin_dict["strobe"], 0)
+        return data_value
+
+    def read_status(self):
+        for key in self.status_dict.keys():
+            value = self._read_32bit_word()
+            self.status_dict[key] = value
+
 
     def set_bucket(self, target_bucket):
         root.info("Selecting bucket {0}".format(target_bucket))
@@ -353,13 +437,16 @@ class RPiCoincidenceController(object):
     def set_offset_coarse(self, offset_coarse):
         root.info("Setting coarse offset {0}".format(offset_coarse))
         with self.attr_lock:
-            offset = offset_coarse + self.target_bucket * 4
-            if offset > 255:
-                root.error("Coarse offset {0} out of range, resulting offset {1}".format(offset_coarse, offset))
-                raise ValueError("Coarse offset {0} out of range, resulting offset {1}".format(offset_coarse, offset))
-
-            self._write_byte(offset, self.mode_dict["bucket"])
             self.offset_coarse = offset_coarse
+        self.set_bucket(self.target_bucket)
+
+            # offset = offset_coarse + self.target_bucket * 4
+            # if offset > 255:
+            #     root.error("Coarse offset {0} out of range, resulting offset {1}".format(offset_coarse, offset))
+            #     raise ValueError("Coarse offset {0} out of range, resulting offset {1}".format(offset_coarse, offset))
+            #
+            # self._write_byte(offset, self.mode_dict["bucket"])
+            # self.offset_coarse = offset_coarse
 
     def get_offset_coarse(self):
         with self.attr_lock:
