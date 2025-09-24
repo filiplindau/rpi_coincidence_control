@@ -243,7 +243,7 @@ class RPiCoincidenceController(object):
         #     data_shift >>= 1
 
         self._set_data_dir(DataDir.WRITE)
-        gpio.output(self.pin_dict["read"], 0)
+        #gpio.output(self.pin_dict["read"], 0)
         gpio.output(self.pin_dict["strobe"], 0)
 
         data_list = list(np.unpackbits(np.uint8(data))[::-1].astype(int))
