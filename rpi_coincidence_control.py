@@ -205,7 +205,7 @@ class RPiCoincidenceController(object):
                 fail = True
         if fail:
             sys.exit(1)
-        gpio.setup(self.pin_dict["read_done"], gpio.IN)
+        #gpio.setup(self.pin_dict["read_done"], gpio.IN)
         self.data_dir = DataDir.WRITE
 
     def _set_data_dir(self, data_dir: DataDir):
