@@ -93,8 +93,8 @@ class RPiCoincidenceController(object):
         self.pin_dict["strobe"] = strobe_pin
         self.pin_dict["reset"] = reset_pin
         self.pin_dict["done"] = done_pin
-        self.pin_dict["read"] = read_pin
-        self.pin_dict["read_done"] = read_done_pin
+        #self.pin_dict["read"] = read_pin
+        #self.pin_dict["read_done"] = read_done_pin
 
         self.pin_list = list()
         self.pin_list.append(self.pin_dict["d0"])
