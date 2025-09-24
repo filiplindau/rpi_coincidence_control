@@ -508,6 +508,7 @@ class CoincidenceDS(Device):
             value = int(get_attr_value_from_db(db, dev_name, "delay_coarse_offset", 0))
             self.controller.set_offset_coarse(value)
             dt = 1 / (self.clock_multiplier * 2998.5e6 / 39 / 2)
+            self.controller.reset_statemachines()
             value = int(np.round(float(get_attr_value_from_db(db, dev_name, "outdelay_linac", 0.008)) / dt))
             self.controller.set_outdelay_linac(value)
             value = np.uint32(np.round(float(get_attr_value_from_db(db, dev_name, "outdelay_diag", 0.008)) / dt))
