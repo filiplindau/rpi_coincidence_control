@@ -62,7 +62,9 @@ class DataDir(Enum):
 
 
 class RPiCoincidenceController(object):
-    def __init__(self, data_pins=None, mode_pins=[32, 22, 18, 16], strobe_pin=12, strobe_time=0.005, reset_pin=None, done_pin=None, read_pin=None, n_buckets=176):
+    def __init__(self, data_pins=None, mode_pins=[32, 22, 18, 16], strobe_pin=12, strobe_time=0.005,
+                 reset_pin=None, done_pin=None, read_pin=None, read_done_pin=None,
+                 n_buckets=176):
         self.pin_dict = dict()
         if data_pins is None:
             self.pin_dict["d0"] = 29
@@ -92,6 +94,7 @@ class RPiCoincidenceController(object):
         self.pin_dict["reset"] = reset_pin
         self.pin_dict["done"] = done_pin
         self.pin_dict["read"] = read_pin
+        self.pin_dict["read_done"] = read_done_pin
 
         self.pin_list = list()
         self.pin_list.append(self.pin_dict["d0"])
@@ -202,6 +205,7 @@ class RPiCoincidenceController(object):
                 fail = True
         if fail:
             sys.exit(1)
+        gpio.setup(self.pin_dict["read_done"], gpio.IN)
         self.data_dir = DataDir.WRITE
 
     def _set_data_dir(self, data_dir: DataDir):
@@ -280,6 +284,8 @@ class RPiCoincidenceController(object):
             return -1
 
         with self.attr_lock:
+            if gpio.input(self.pin_dict["read_done"]):
+                return None
             self._set_data_dir(DataDir.READ)
             gpio.output(self.pin_dict["read"], 1)
             gpio.output(self.pin_dict["strobe"], 0)
@@ -289,14 +295,31 @@ class RPiCoincidenceController(object):
                 for ind in range(8):
                     data_byte += 2**ind * int(gpio.input(self.data_pin_list[ind]))
                 data_value += 2**(8*b) * data_byte
-            gpio.output(self.pin_dict["read"], 0)
+                gpio.output(self.pin_dict["strobe"], 1)
+                gpio.output(self.pin_dict["strobe"], 0)
+#            gpio.output(self.pin_dict["read"], 0)
             gpio.output(self.pin_dict["strobe"], 0)
         return data_value
+
+    def _read_32bit_mmap(self):
+        if self.writing_bitfile_flag:
+            root.info("Writing bitfile, cannot read from device")
+            return None
+
+        import mmap
+        with open("/dev/gpiomem", "rb") as fd:
+            mm = mmap.mmap(fd.fileno(), 0xb4, prot=mmap.PROT_READ)
+            gpio_bank0 = int.from_bytes(mm[:4], "little")
+            gpio_bank1 = int.from_bytes(mm[4:8], "little")
 
     def read_status(self):
         for key in self.status_dict.keys():
             value = self._read_32bit_word()
+            if value is None:
+                root.info(f"Read status done at {key}.")
+                break
             self.status_dict[key] = value
+        gpio.output(self.pin_dict["read"], 0)
 
 
     def set_bucket(self, target_bucket):
