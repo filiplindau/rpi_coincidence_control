@@ -61,10 +61,59 @@ class DataDir(Enum):
     UNKNOWN = 2
 
 
+class GpioNumber:
+    _gpio_to_board_list = [0, 0, 3, 5, 7, 29, 31, 26, 24, 21,
+                           19, 23, 32, 33, 8, 10, 36, 11, 12, 35,
+                           38, 40, 15, 23, 18, 22, 37, 13]
+
+    _board_to_gpio_list = [0, 0, 0, 2, 0, 5, 0, 4, 14, 0,
+                           15, 17, 18, 27, 0, 22, 23, 0, 24, 10,
+                           0, 9, 25, 11, 8, 9, 7, 0, 0, 5,
+                           0, 6, 12, 13, 0, 19, 16, 26, 20, 0, 21]
+
+    _chip_str = "BCM2835"
+
+    @staticmethod
+    def gpio_to_board(gpio_pins):
+        """
+        Translate GPIO (BCM) pin numbers to 40 pin connector (board) numbers
+
+        :param gpio_pins: List of GPIO numbers
+        :return: List of board numbers
+        """
+        board_pins = GpioNumber._gpio_to_board_list[gpio_pins]
+        return board_pins
+
+    @staticmethod
+    def board_to_gpio(board_pins):
+        """
+        Translate 40 pin connector (board) numbers to GPIO (BCM) pin numbers
+
+        :param board_pins: List of board numbers
+        :return: List of GPIO numbers
+        """
+        gpio_pins = GpioNumber._board_to_gpio_list[board_pins]
+        return gpio_pins
+
+
 class RPiCoincidenceController(object):
     def __init__(self, data_pins=None, mode_pins=[32, 22, 18, 16], strobe_pin=12, strobe_time=0.005,
                  reset_pin=None, done_pin=None, read_pin=None, read_done_pin=None,
                  n_buckets=176):
+        """
+        All numbers are in board format, i.e. position on the 40-pin header. GPIO (BCM) numbers are retrieved
+        using the appropriate GpioNumber class for the chip in question.
+
+        :param data_pins:
+        :param mode_pins:
+        :param strobe_pin:
+        :param strobe_time:
+        :param reset_pin:
+        :param done_pin:
+        :param read_pin:
+        :param read_done_pin:
+        :param n_buckets:
+        """
         self.pin_dict = dict()
         if data_pins is None:
             self.pin_dict["d0"] = 29
@@ -93,8 +142,8 @@ class RPiCoincidenceController(object):
         self.pin_dict["strobe"] = strobe_pin
         self.pin_dict["reset"] = reset_pin
         self.pin_dict["done"] = done_pin
-        #self.pin_dict["read"] = read_pin
-        #self.pin_dict["read_done"] = read_done_pin
+        self.pin_dict["read"] = read_pin
+        self.pin_dict["read_done"] = read_done_pin
 
         self.pin_list = list()
         self.pin_list.append(self.pin_dict["d0"])
@@ -157,8 +206,6 @@ class RPiCoincidenceController(object):
         # Average phase advance per count
         self.phase_adv = 23e-12
 
-        self.init_gpio()
-
         self.attr_lock = threading.Lock()
         self.writing_bitfile_flag = False
 
@@ -190,23 +237,31 @@ class RPiCoincidenceController(object):
         self.status_dict["outdelay_diag"] = None
         self.status_dict["offset_coarse"] = None
         self.status_dict["offset_fine"] = None
-        self.status_dict["pll_locked"] = None
+        self.status_dict["status"] = None
+
+        success = self.init_gpio()
+        if not success:
+            raise SystemError("Init gpio failed")
 
     def init_gpio(self):
-        root.info("Initializing pins to OUTPUT")
+        root.info("Initializing pins to INPUT/OUTPUT")
         gpio.setmode(gpio.BOARD)
-        fail = False
+        success = True
         for key, value in self.pin_dict.items():
             try:
                 gpio.setup(value, gpio.OUT)
                 root.info(f"Setup {key} channel {value} completed")
             except ValueError:
                 root.error(f"{key} on channel {value} FAILED")
-                fail = True
-        if fail:
-            sys.exit(1)
-        #gpio.setup(self.pin_dict["read_done"], gpio.IN)
+                success = False
+        try:
+            gpio.setup(self.pin_dict["read_done"], gpio.IN)
+        except ValueError:
+            root.error("Setting read_done to INPUT failed")
+            success = False
+
         self.data_dir = DataDir.WRITE
+        return success
 
     def _set_data_dir(self, data_dir: DataDir):
         """
@@ -217,8 +272,8 @@ class RPiCoincidenceController(object):
         """
         if data_dir == self.data_dir:
             root.debug(f"Already in {data_dir} mode")
-            return
-        fail = False
+            return True
+        success = True
         gpio_val = gpio.OUT if data_dir == DataDir.WRITE else gpio.IN
         for ind, value in enumerate(self.data_pin_list):
             try:
@@ -226,10 +281,17 @@ class RPiCoincidenceController(object):
                 root.debug(f"Setup {ind} channel {value} completed")
             except ValueError:
                 root.error(f"{ind} on channel {value} FAILED")
-                fail = True
-        if fail:
-            sys.exit(1)
+                success = False
+
+        try:
+            if data_dir == DataDir.READ:
+                gpio.output(self.pin_dict["read"], 1)
+            else:
+                gpio.output(self.pin_dict["read"], 0)
+        except ValueError:
+            success = False
         self.data_dir = data_dir
+        return success
 
     def _write_byte(self, data, mode):
         root.debug("Writing byte {0}, mode {1}".format(data, mode))
@@ -243,7 +305,6 @@ class RPiCoincidenceController(object):
         #     data_shift >>= 1
 
         self._set_data_dir(DataDir.WRITE)
-        #gpio.output(self.pin_dict["read"], 0)
         gpio.output(self.pin_dict["strobe"], 0)
 
         data_list = list(np.unpackbits(np.uint8(data))[::-1].astype(int))
@@ -287,7 +348,6 @@ class RPiCoincidenceController(object):
             if gpio.input(self.pin_dict["read_done"]):
                 return None
             self._set_data_dir(DataDir.READ)
-            gpio.output(self.pin_dict["read"], 1)
             gpio.output(self.pin_dict["strobe"], 0)
             data_value = 0
             for b in range(4):
@@ -297,7 +357,6 @@ class RPiCoincidenceController(object):
                 data_value += 2**(8*b) * data_byte
                 gpio.output(self.pin_dict["strobe"], 1)
                 gpio.output(self.pin_dict["strobe"], 0)
-#            gpio.output(self.pin_dict["read"], 0)
             gpio.output(self.pin_dict["strobe"], 0)
         return data_value
 
@@ -308,19 +367,40 @@ class RPiCoincidenceController(object):
 
         import mmap
         with open("/dev/gpiomem", "rb") as fd:
-            mm = mmap.mmap(fd.fileno(), 0xb4, prot=mmap.PROT_READ)
-            gpio_bank0 = int.from_bytes(mm[:4], "little")
-            gpio_bank1 = int.from_bytes(mm[4:8], "little")
+            gpio_sel_offset = 0x34
+            mm = mmap.mmap(fd.fileno(), 0x10000, prot=mmap.PROT_READ)
+            gpio_bank0 = int.from_bytes(mm[gpio_sel_offset:gpio_sel_offset + 4], "little")
+
+        result = 0
+        for i, b in enumerate(self.pin_list):
+            # extract bit b, put it at position i
+            result |= ((gpio_bank0 >> b) & 1) << i
+        return result
 
     def read_status(self):
         for key in self.status_dict.keys():
-            value = self._read_32bit_word()
+            if not gpio.input(self.pin_dict["read_done"]):
+                value = self._read_32bit_mmap()
+            else:
+                value = None
             if value is None:
                 root.info(f"Read status done at {key}.")
                 break
             self.status_dict[key] = value
-        gpio.output(self.pin_dict["read"], 0)
+        try:
+            gpio.output(self.pin_dict["read"], 0)
+        except ValueError:
+            root.error("Could not set read pin output")
 
+
+    def get_status_read(self):
+        """
+        Return latest status word read from FPGA.
+        :return:
+        """
+        with self.attr_lock:
+            value = self.status_dict["status"]
+        return value
 
     def set_bucket(self, target_bucket):
         root.info("Selecting bucket {0}".format(target_bucket))
@@ -457,6 +537,11 @@ class RPiCoincidenceController(object):
             offset = self.offset_fine
         return offset
 
+    def get_offset_fine_read(self):
+        with self.attr_lock:
+            value = self.status_dict["offset_fine"]
+        return value
+
     def set_offset_coarse(self, offset_coarse):
         root.info("Setting coarse offset {0}".format(offset_coarse))
         with self.attr_lock:
@@ -476,6 +561,11 @@ class RPiCoincidenceController(object):
             offset = self.offset_coarse
         return offset
 
+    def get_offset_coarse_read(self):
+        with self.attr_lock:
+            value = self.status_dict["offset_coarse"]
+        return value
+
     def set_avg_phase_advance(self, phase_adv):
         with self.attr_lock:
             self.phase_adv = phase_adv
@@ -490,6 +580,11 @@ class RPiCoincidenceController(object):
             outdelay = self.outdelay_2hz
         return outdelay
 
+    def get_outdelay_linac_read(self):
+        with self.attr_lock:
+            outdelay = self.status_dict["outdelay_linac"]
+        return outdelay
+
     def set_outdelay_diag(self, delay_count: np.uint32):
         self._write_32bit_delay(delay_count, self.mode_dict["outdelay_diag"])
         with self.attr_lock:
@@ -498,6 +593,11 @@ class RPiCoincidenceController(object):
     def get_outdelay_diag(self):
         with self.attr_lock:
             outdelay = self.outdelay_diag
+        return outdelay
+
+    def get_outdelay_diag_read(self):
+        with self.attr_lock:
+            outdelay = self.status_dict["outdelay_diag"]
         return outdelay
 
     def set_outdelay_laser(self, delay_count):
@@ -521,6 +621,11 @@ class RPiCoincidenceController(object):
             outdelay = self.outdelay_20hz
         return outdelay
 
+    def get_outdelay_laser_read(self):
+        with self.attr_lock:
+            outdelay = self.status_dict["outdelay_20hz"]
+        return outdelay
+
     def set_outdelay_100hz(self, delay_count):
         self._write_32bit_delay(delay_count, self.mode_dict["outdelay_100hz"])
         with self.attr_lock:
@@ -531,6 +636,11 @@ class RPiCoincidenceController(object):
             outdelay = self.outdelay_100hz
         return outdelay
 
+    def get_outdelay_100hz_read(self):
+        with self.attr_lock:
+            outdelay = self.status_dict["outdelay_100hz"]
+        return outdelay
+
     def set_outdelay_500hz(self, delay_count):
         self._write_32bit_delay(delay_count, self.mode_dict["outdelay_500hz"])
         with self.attr_lock:
@@ -539,6 +649,11 @@ class RPiCoincidenceController(object):
     def get_outdelay_500hz(self):
         with self.attr_lock:
             outdelay = self.outdelay_500hz
+        return outdelay
+
+    def get_outdelay_500hz_read(self):
+        with self.attr_lock:
+            outdelay = self.status_dict["outdelay_500hz"]
         return outdelay
 
     def set_backevent_enable(self, enable: bool):

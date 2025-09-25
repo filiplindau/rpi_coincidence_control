@@ -12,6 +12,8 @@ import PyTango as pt
 from PyTango.server import Device, DeviceMeta, command
 from PyTango.server import attribute
 from PyTango.server import device_property
+from spyder.plugins.completion.providers.kite.provider import logger
+
 from rpi_coincidence_control import RPiCoincidenceController
 import threading
 import numpy as np
@@ -184,6 +186,18 @@ class CoincidenceDS(Device):
                                memorized=False,
                                hw_memorized=False)
 
+    outdelay_linac_counter_read = attribute(label="Linac trig outdelay FPGA counter readback",
+                               dtype=int,
+                               access=pt.AttrWriteType.READ,
+                               display_level=pt.DispLevel.EXPERT,
+                               unit="counts",
+                               format="%9d",
+                               min_value=0,
+                               fget="get_outdelay_linac_count_read",
+                               doc="Linac trig output delay in FPGA clock counts read from device.",
+                               memorized=False,
+                               hw_memorized=False)
+
     outdelay_laser_counter = attribute(label="Laser outdelay FPGA counter",
                                dtype=int,
                                access=pt.AttrWriteType.READ,
@@ -193,6 +207,18 @@ class CoincidenceDS(Device):
                                min_value=0,
                                fget="get_outdelay_laser_count",
                                doc="Laser chopper wheel output delay in FPGA clock counts.",
+                               memorized=False,
+                               hw_memorized=False)
+
+    outdelay_laser_counter_read = attribute(label="Laser 20Hz trig outdelay FPGA counter readback",
+                               dtype=int,
+                               access=pt.AttrWriteType.READ,
+                               display_level=pt.DispLevel.EXPERT,
+                               unit="counts",
+                               format="%9d",
+                               min_value=0,
+                               fget="get_outdelay_laser_count_read",
+                               doc="Laser 20Hz trig output delay in FPGA clock counts read from device.",
                                memorized=False,
                                hw_memorized=False)
 
@@ -208,6 +234,18 @@ class CoincidenceDS(Device):
                                memorized=False,
                                hw_memorized=False)
 
+    outdelay_100hz_counter_read = attribute(label="Laser 100Hz trig outdelay FPGA counter readback",
+                               dtype=int,
+                               access=pt.AttrWriteType.READ,
+                               display_level=pt.DispLevel.EXPERT,
+                               unit="counts",
+                               format="%9d",
+                               min_value=0,
+                               fget="get_outdelay_100hz_count_read",
+                               doc="Laser 100Hz trig output delay in FPGA clock counts read from device.",
+                               memorized=False,
+                               hw_memorized=False)
+
     outdelay_500hz_counter = attribute(label="Laser 500Hz trig outdelay FPGA counter",
                                dtype=int,
                                access=pt.AttrWriteType.READ,
@@ -216,7 +254,19 @@ class CoincidenceDS(Device):
                                format="%9d",
                                min_value=0,
                                fget="get_outdelay_500hz_count",
-                               doc="Laser 500Hz trig output delay in FPGA clock counts.",
+                               doc="Laser 500Hz trig output delay in FPGA clock counts as written.",
+                               memorized=False,
+                               hw_memorized=False)
+
+    outdelay_500hz_counter_read = attribute(label="Laser 500Hz trig outdelay FPGA counter readback",
+                               dtype=int,
+                               access=pt.AttrWriteType.READ,
+                               display_level=pt.DispLevel.EXPERT,
+                               unit="counts",
+                               format="%9d",
+                               min_value=0,
+                               fget="get_outdelay_500hz_count_read",
+                               doc="Laser 500Hz trig output delay in FPGA clock counts read from device.",
                                memorized=False,
                                hw_memorized=False)
 
@@ -297,27 +347,24 @@ class CoincidenceDS(Device):
             self.set_state(pt.DevState.FAULT)
             return
 
-        self.controller = RPiCoincidenceController(data_pins=self.data_pins,
-                                                   mode_pins=self.mode_pins,
-                                                   strobe_pin=self.strobe_pin,
-                                                   strobe_time=self.strobe_time,
-                                                   reset_pin=self.reset_pin,
-                                                   done_pin=self.done_pin,
-                                                   n_buckets=self.n_buckets)
+        try:
+            self.controller = RPiCoincidenceController(data_pins=self.data_pins,
+                                                       mode_pins=self.mode_pins,
+                                                       strobe_pin=self.strobe_pin,
+                                                       strobe_time=self.strobe_time,
+                                                       reset_pin=self.reset_pin,
+                                                       done_pin=self.done_pin,
+                                                       n_buckets=self.n_buckets)
+        except SystemError as e:
+            self.error_stream(f"Error creating controller object: {e}")
+            self.set_state(pt.DevState.FAULT)
+            self.set_status(f"Error creating controller object: {e}")
         self.controller.set_avg_phase_advance(self.delay_step * 1e-12)
         self.controller.set_window(self.time_window)
         self._dt = 1 / (self.clock_multiplier * 2998.5e6 / 39 / 2)
         self.info_stream(f"Clock multiplier {self.clock_multiplier} => {self._dt * 1e9:.3f} ns step")
         self.thread = threading.Thread(target=self._write_bit_file)
         self.thread.start()
-        # self.append_status("Writing FPGA bit file")
-        # exitcode = self.controller.write_bitfile(self.fpga_bit_file)
-        # if exitcode == 0:
-        #     self.set_status("Ready")
-        #     self.set_state(pt.DevState.ON)
-        # else:
-        #     self.set_status(f"Error writing FPGA bitfile: {exitcode}")
-        #     self.set_state(pt.DevState.ALARM)
 
     def get_bucket(self):
         self.debug_stream("In get_bucket:")
@@ -437,9 +484,19 @@ class CoincidenceDS(Device):
         if self.get_state() == pt.DevState.ON:
             self.controller.set_outdelay_500hz(outdelay_count)
 
+    def get_outdelay_diag_count(self):
+        self.debug_stream("In get_outdelay_diag_count_read:")
+        count = self.controller.get_outdelay_diag_read()
+        return count
+
     def get_outdelay_linac_count(self):
         self.debug_stream("In get_outdelay_linac_count:")
         count = self.controller.get_outdelay_linac()
+        return count
+
+    def get_outdelay_linac_count_read(self):
+        self.debug_stream("In get_outdelay_linac_count_read:")
+        count = self.controller.get_outdelay_linac_read()
         return count
 
     def get_outdelay_laser_count(self):
@@ -447,14 +504,29 @@ class CoincidenceDS(Device):
         count = self.controller.get_outdelay_laser()
         return count
 
+    def get_outdelay_laser_count_read(self):
+        self.debug_stream("In get_outdelay_laser_count_read:")
+        count = self.controller.get_outdelay_laser_read()
+        return count
+
     def get_outdelay_100hz_count(self):
         self.debug_stream("In get_outdelay_100hz_count:")
         count = self.controller.get_outdelay_100hz()
         return count
 
+    def get_outdelay_100hz_count_read(self):
+        self.debug_stream("In get_outdelay_100hz_count_read:")
+        count = self.controller.get_outdelay_100hz_read()
+        return count
+
     def get_outdelay_500hz_count(self):
         self.debug_stream("In get_outdelay_500hz_count:")
         count = self.controller.get_outdelay_500hz()
+        return count
+
+    def get_outdelay_500hz_count_read(self):
+        self.debug_stream("In get_outdelay_500hz_count_read:")
+        count = self.controller.get_outdelay_500hz_read()
         return count
 
     def set_fillpattern(self, fillpattern):
