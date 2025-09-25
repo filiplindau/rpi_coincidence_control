@@ -353,7 +353,8 @@ class CoincidenceDS(Device):
                                                        strobe_time=self.strobe_time,
                                                        reset_pin=self.reset_pin,
                                                        done_pin=self.done_pin,
-                                                       n_buckets=self.n_buckets)
+                                                       n_buckets=self.n_buckets,
+                                                       ignore_gpio_errors=True)
         except SystemError as e:
             self.error_stream(f"Error creating controller object: {e}")
             self.set_state(pt.DevState.FAULT)

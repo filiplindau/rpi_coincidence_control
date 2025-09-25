@@ -99,7 +99,7 @@ class GpioNumber:
 class RPiCoincidenceController(object):
     def __init__(self, data_pins=None, mode_pins=[32, 22, 18, 16], strobe_pin=12, strobe_time=0.005,
                  reset_pin=None, done_pin=None, read_pin=None, read_done_pin=None,
-                 n_buckets=176):
+                 n_buckets=176, ignore_gpio_errors=False):
         """
         All numbers are in board format, i.e. position on the 40-pin header. GPIO (BCM) numbers are retrieved
         using the appropriate GpioNumber class for the chip in question.
@@ -210,6 +210,8 @@ class RPiCoincidenceController(object):
         self.writing_bitfile_flag = False
 
         success = self.init_gpio()
+        if ignore_gpio_errors:
+            success = True
 
         self.target_bucket = 0
         self.n_buckets = n_buckets
