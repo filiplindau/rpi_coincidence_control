@@ -12,7 +12,6 @@ import PyTango as pt
 from PyTango.server import Device, DeviceMeta, command
 from PyTango.server import attribute
 from PyTango.server import device_property
-from spyder.plugins.completion.providers.kite.provider import logger
 
 from rpi_coincidence_control import RPiCoincidenceController
 import threading
