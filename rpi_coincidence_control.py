@@ -209,6 +209,8 @@ class RPiCoincidenceController(object):
         self.attr_lock = threading.Lock()
         self.writing_bitfile_flag = False
 
+        success = self.init_gpio()
+
         self.target_bucket = 0
         self.n_buckets = n_buckets
         self.window = 0
@@ -239,7 +241,6 @@ class RPiCoincidenceController(object):
         self.status_dict["offset_fine"] = None
         self.status_dict["status"] = None
 
-        success = self.init_gpio()
         if not success:
             raise SystemError("Init gpio failed")
 
